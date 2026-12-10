@@ -1,0 +1,67 @@
+<!-- X-ray 蓝莓切片 · 弥散毛玻璃版
+     用法：把 <defs> 内容复制进你的 SVG，然后 <use href="#xberry" transform="translate(x y) scale(s) rotate(a)"/>
+     本文件自身也可直接打开预览。 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300" width="300" height="300">
+  <defs>
+    <filter id="fb06"><feGaussianBlur stdDeviation=".7"/></filter>
+    <filter id="fb2" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="2"/></filter>
+    <filter id="fb4" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="4"/></filter>
+    <filter id="fb8" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="8"/></filter>
+    <filter id="fb14" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="14"/></filter>
+
+    <!-- 噪点（颗粒） -->
+    <filter id="nz" x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="2" seed="4"/>
+      <feColorMatrix values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .9 -.25"/>
+    </filter>
+
+    <!-- 细胞脉络：噪声 → 只保留等值线 -->
+    <filter id="vein" x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency=".085" numOctaves="3" seed="7" result="n"/>
+      <feColorMatrix in="n" type="matrix" values="0 0 0 0 .08  0 0 0 0 .22  0 0 0 0 .62  1 0 0 0 0" result="c"/>
+      <feComponentTransfer in="c" result="r"><feFuncA type="table" tableValues="0 0 0 0 .7 1 .7 0 0 0 0"/></feComponentTransfer>
+      <feComposite in="r" in2="SourceAlpha" operator="in"/>
+    </filter>
+    <filter id="vein2" x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency=".2" numOctaves="2" seed="21" result="n"/>
+      <feColorMatrix in="n" type="matrix" values="0 0 0 0 .1  0 0 0 0 .3  0 0 0 0 .75  1 0 0 0 0" result="c"/>
+      <feComponentTransfer in="c" result="r"><feFuncA type="table" tableValues="0 0 0 0 0 .9 0 0 0 0 0"/></feComponentTransfer>
+      <feComposite in="r" in2="SourceAlpha" operator="in"/>
+    </filter>
+
+    <radialGradient id="xBody" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="#fff"/><stop offset=".3" stop-color="#e3edff"/>
+      <stop offset=".7" stop-color="#9dbcff"/><stop offset="1" stop-color="#5b87f2"/>
+    </radialGradient>
+    <radialGradient id="xVeil" cx=".3" cy=".22" r=".8">
+      <stop offset="0" stop-color="#fff" stop-opacity=".6"/><stop offset=".5" stop-color="#fff" stop-opacity=".12"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="xCav" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="#fff"/><stop offset=".6" stop-color="#eaf2ff"/><stop offset="1" stop-color="#b9d0ff"/>
+    </radialGradient>
+
+    <path id="star5" d="M0,-13 L3.8,-5.3 L12.4,-4 L6.2,2 L7.6,10.5 L0,6.5 L-7.6,10.5 L-6.2,2 L-12.4,-4 L-3.8,-5.3 Z"/>
+
+    <g id="xberry">
+      <circle r="60" fill="#3f78ff" opacity=".38" filter="url(#fb14)"/>                              <!-- 1 光晕 -->
+      <circle r="50" fill="url(#xBody)"/>                                                            <!-- 2 果肉 -->
+      <use href="#star5" transform="rotate(14) scale(2.35)" fill="#0b2c9c" opacity=".9" filter="url(#fb8)"/> <!-- 3 深色组织 -->
+      <use href="#star5" transform="rotate(14) scale(1.7)" fill="#10389f" opacity=".85" filter="url(#fb4)"/>
+      <circle r="50" fill="#1c48c8" filter="url(#vein)" opacity=".8"/>                               <!-- 4 脉络 -->
+      <circle r="50" fill="#1c48c8" filter="url(#vein2)" opacity=".45"/>
+      <circle r="30" fill="none" stroke="#2a5ad0" stroke-width="40" stroke-dasharray=".7 2.7" opacity=".38"/> <!-- 5 放射纤维 -->
+      <use href="#star5" transform="rotate(14) scale(1.05)" fill="url(#xCav)"/>                      <!-- 6 萼腔 -->
+      <use href="#star5" transform="rotate(14) scale(1.05)" fill="none" stroke="#14349a" stroke-width=".9" opacity=".7"/>
+      <circle r="5.5" fill="#fff" filter="url(#fb2)"/><circle r="3.2" fill="#fff"/>
+      <circle r="49.2" fill="none" stroke="#0b2a8f" stroke-width="2.4" filter="url(#fb06)"/>          <!-- 7 果皮线 -->
+      <circle r="45.5" fill="none" stroke="#2a55d8" stroke-width="1" opacity=".55" filter="url(#fb06)"/>
+      <circle r="50" fill="url(#xVeil)"/>                                                            <!-- 雾面 -->
+      <ellipse cx="-21" cy="-24" rx="14" ry="6" transform="rotate(-40 -21 -24)" fill="#fff" opacity=".65" filter="url(#fb4)"/>
+      <circle r="50" filter="url(#nz)" opacity=".16" style="mix-blend-mode:screen"/>
+    </g>
+  </defs>
+
+  <rect width="300" height="300" fill="#f5f7fa"/>
+  <use href="#xberry" transform="translate(150 150) scale(2) rotate(-8)"/>
+</svg>
