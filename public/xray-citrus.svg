@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300" width="300" height="300">
+  <defs>
+    <radialGradient id="citrus" cx=".32" cy=".25" r=".85"><stop stop-color="#fff6bf"/><stop offset=".48" stop-color="#ffc94d"/><stop offset="1" stop-color="#ef8618"/></radialGradient>
+    <filter id="glow"><feGaussianBlur stdDeviation="9"/></filter>
+  </defs>
+  <circle cx="150" cy="150" r="122" fill="#f5a623" opacity=".2" filter="url(#glow)"/>
+  <circle cx="150" cy="150" r="105" fill="#f5a623" opacity=".22"/>
+  <circle cx="150" cy="150" r="98" fill="url(#citrus)" stroke="#fff5d9" stroke-width="8"/>
+  <circle cx="150" cy="150" r="86" fill="#fff8df" opacity=".9"/>
+  <g fill="#ffa91f" stroke="#fff3d4" stroke-width="3">
+    <path d="M150 150 L150 67 A83 83 0 0 1 208.7 91.3Z"/><path d="M150 150 L208.7 91.3 A83 83 0 0 1 233 150Z"/>
+    <path d="M150 150 L233 150 A83 83 0 0 1 208.7 208.7Z"/><path d="M150 150 L208.7 208.7 A83 83 0 0 1 150 233Z"/>
+    <path d="M150 150 L150 233 A83 83 0 0 1 91.3 208.7Z"/><path d="M150 150 L91.3 208.7 A83 83 0 0 1 67 150Z"/>
+    <path d="M150 150 L67 150 A83 83 0 0 1 91.3 91.3Z"/><path d="M150 150 L91.3 91.3 A83 83 0 0 1 150 67Z"/>
+  </g>
+  <circle cx="150" cy="150" r="12" fill="#fff8df"/><circle cx="150" cy="150" r="5" fill="#f3a21c"/>
+  <circle cx="150" cy="150" r="98" fill="none" stroke="#fff" stroke-opacity=".65" stroke-width="2"/>
+</svg>

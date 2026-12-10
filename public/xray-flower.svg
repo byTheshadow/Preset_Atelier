@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300" width="300" height="300">
+  <defs>
+    <radialGradient id="petal" cx=".3" cy=".22" r=".9"><stop stop-color="#fff" stop-opacity=".96"/><stop offset=".42" stop-color="#ffd9e9" stop-opacity=".92"/><stop offset="1" stop-color="#d94f8b" stop-opacity=".76"/></radialGradient>
+    <radialGradient id="heart"><stop stop-color="#fff7db"/><stop offset=".58" stop-color="#ffc36b"/><stop offset="1" stop-color="#ee8a62"/></radialGradient>
+    <filter id="glow"><feGaussianBlur stdDeviation="10"/></filter>
+  </defs>
+  <circle cx="150" cy="150" r="118" fill="#e85191" opacity=".2" filter="url(#glow)"/>
+  <g fill="url(#petal)" stroke="#c54b80" stroke-opacity=".38" stroke-width="2">
+    <ellipse cx="150" cy="91" rx="31" ry="65"/><ellipse cx="150" cy="91" rx="31" ry="65" transform="rotate(45 150 150)"/>
+    <ellipse cx="150" cy="91" rx="31" ry="65" transform="rotate(90 150 150)"/><ellipse cx="150" cy="91" rx="31" ry="65" transform="rotate(135 150 150)"/>
+  </g>
+  <circle cx="150" cy="150" r="35" fill="url(#heart)" stroke="#fff" stroke-opacity=".75" stroke-width="3"/>
+  <g fill="#fff" opacity=".75"><circle cx="142" cy="139" r="3"/><circle cx="157" cy="137" r="2"/><circle cx="164" cy="151" r="2.5"/><circle cx="149" cy="159" r="2"/><circle cx="138" cy="153" r="1.8"/></g>
+  <circle cx="150" cy="150" r="106" fill="none" stroke="#fff" stroke-opacity=".32" stroke-width="2"/>
+</svg>

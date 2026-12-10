@@ -1,14 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, ChevronDown, Command, FileDown, FileUp, Grip, Plus, Search, ShieldCheck, WandSparkles, X } from 'lucide-react';
-import { DndContext, DragOverlay, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
+import { DndContext, DragOverlay, MeasuringStrategy, PointerSensor, closestCenter, pointerWithin, useSensor, useSensors, type CollisionDetection, type DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { activeOrder, parsePreset, starterPreset, type OrderItem, type Preset, type Prompt } from './preset';
 
 const THEMES = [
-  { id: 'island', label: '青屿', emoji: '◌' }, { id: 'citrus', label: '柑橘', emoji: '✳' },
-  { id: 'violet', label: '紫雾', emoji: '✧' }, { id: 'berry', label: '莓果', emoji: '✿' },
+  { id: 'island', label: '青屿', emoji: '◌', motif: '蓝莓切片' }, { id: 'citrus', label: '柑橘', emoji: '✳', motif: '柑橘切片' },
+  { id: 'violet', label: '紫雾', emoji: '✧', motif: '漂浮水母' }, { id: 'berry', label: '莓果', emoji: '✿', motif: '花朵切片' },
 ];
+const MOTIF_SRC: Record<string, string> = { island: '/xray-berry.svg', citrus: '/xray-citrus.svg', violet: '/xray-jellyfish.svg', berry: '/xray-flower.svg' };
+const pointerFirstCollision: CollisionDetection = args => {
+  const pointerHits = pointerWithin(args).filter(hit => hit.id !== args.active.id);
+  return pointerHits.length ? pointerHits : closestCenter(args);
+};
 const ROLE_NAMES: Record<string, string> = { system: 'SYSTEM', assistant: 'ASSISTANT', user: 'USER' };
 type PresetRecord = { id: string; name: string; data: Preset };
 
@@ -62,11 +67,11 @@ function parameterLocation(preset: Preset, aliases: string[]) {
   return { scope: 'root', key: aliases.find(alias => alias in preset) ?? aliases[0] };
 }
 
-function SortablePromptRow({ id, index, name, role, contentLength, marker, enabled, active, onSelect, onToggle }: {
-  id: string; index: number; name: string; role: string; contentLength: number; marker: boolean; enabled: boolean; active: boolean; onSelect: () => void; onToggle: () => void;
+function SortablePromptRow({ id, index, name, role, contentLength, marker, enabled, active, isOver, onSelect, onToggle }: {
+  id: string; index: number; name: string; role: string; contentLength: number; marker: boolean; enabled: boolean; active: boolean; isOver: boolean; onSelect: () => void; onToggle: () => void;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
-  return <div ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }} className={`prompt-row ${active ? 'active' : ''} ${isDragging ? 'dragging' : ''}`}>
+  return <div ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }} className={`prompt-row ${active ? 'active' : ''} ${isDragging ? 'dragging' : ''} ${isOver ? 'drop-target' : ''}`}>
     <button className="row-main" onClick={onSelect}><span className="drag-handle" {...attributes} {...listeners} onClick={e=>e.stopPropagation()} aria-label={`拖动排序：${name}`}><Grip className="grip" size={15}/></span><span className="row-number">{String(index).padStart(2,'0')}</span><span className="row-copy"><strong>{name}</strong><small>{role} <i>·</i> {marker ? '酒馆注入位' : `${contentLength} 字符`}</small></span></button>
     <button className={`toggle ${enabled ? 'on' : ''}`} aria-label={`${enabled ? '关闭' : '开启'} ${name}`} onClick={onToggle}><span/></button>
   </div>;
@@ -90,6 +95,7 @@ export default function App() {
   const [insertBefore, setInsertBefore] = useState('');
   const [insertNumber, setInsertNumber] = useState('');
   const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [overId, setOverId] = useState<string | null>(null);
   const [renderMarkdown, setRenderMarkdown] = useState(false);
   const [highlightSyntax, setHighlightSyntax] = useState(true);
   const [modal, setModal] = useState(false);
@@ -145,6 +151,7 @@ export default function App() {
   }) }));
   const onDragEnd = (event: DragEndEvent) => {
     setDraggingId(null);
+    setOverId(null);
     const activeId = String(event.active.id), overId = event.over ? String(event.over.id) : '';
     if (overId && activeId !== overId) moveTo(activeId, overId);
   };
@@ -199,23 +206,23 @@ export default function App() {
           {[...new Set([...library.map(item => item.name), fileName])].map(name => <option key={name} value={name}>{name}</option>)}
         </select>
         <button className="button subtle" onClick={addPreset}><Plus size={15}/> 新预设</button>
-        <div className="theme-switch" aria-label="主题切换">{THEMES.map(t => <button key={t.id} title={`${t.label}主题`} className={theme === t.id ? 'theme-dot selected' : 'theme-dot'} onClick={() => setTheme(t.id)}>{t.emoji}</button>)}</div>
+        <div className="theme-switch" aria-label="主题切换">{THEMES.map(t => <button key={t.id} title={`${t.label}主题 · ${t.motif}`} className={theme === t.id ? 'theme-dot selected' : 'theme-dot'} onClick={() => setTheme(t.id)}>{t.emoji}</button>)}</div>
         <button className="button subtle" onClick={() => fileRef.current?.click()}><FileUp size={16}/> 导入</button>
         <button className="button primary" onClick={exportFile}><FileDown size={16}/> 导出预设</button>
         <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={e => importFile(e.target.files?.[0])}/>
       </div>
     </header>
-    <div className="berry-decoration" aria-hidden="true"><img src="/xray-berry.svg"/><span>Feeling the beauty of objects</span></div>
+    <div className={`berry-decoration motif-${theme}`} aria-hidden="true"><img src={MOTIF_SRC[theme] ?? MOTIF_SRC.island} alt=""/><span>Feeling the beauty of objects</span></div>
     <main className="workspace">
       <aside className="panel sidebar">
         <div className="panel-heading"><div><span className="eyebrow">PROMPT ORDER</span><h2>条目 <span className="count">{ordered.length}</span></h2></div><button className="icon-button add" title="新建条目" onClick={() => setModal(true)}><Plus size={18}/></button></div>
         <label className="searchbox"><Search size={15}/><input id="global-search" value={query} onChange={e => setQuery(e.target.value)} placeholder="搜索条目与正文…"/><kbd><Command size={10}/> K</kbd></label>
         <div className="list-caption"><span>当前顺序</span><span>{enabledCount} 已启用</span></div>
-        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragStart={event=>setDraggingId(String(event.active.id))} onDragCancel={()=>setDraggingId(null)} onDragEnd={onDragEnd}>
+        <DndContext sensors={sensors} collisionDetection={pointerFirstCollision} measuring={{ droppable: { strategy: MeasuringStrategy.Always } }} autoScroll onDragStart={event=>{setDraggingId(String(event.active.id));setOverId(null)}} onDragOver={event=>setOverId(event.over ? String(event.over.id) : null)} onDragCancel={()=>{setDraggingId(null);setOverId(null)}} onDragEnd={onDragEnd}>
         <SortableContext items={visible.map(x=>x.prompt.identifier)} strategy={verticalListSortingStrategy}>
         <div className="prompt-list">{visible.map(({ prompt: item, order }) => {
           const realIndex = preset.prompts.findIndex(p => p.identifier === item.identifier);
-          return <SortablePromptRow key={item.identifier} id={item.identifier} index={ordered.findIndex(x=>x.prompt.identifier===item.identifier)+1} name={item.name} role={ROLE_NAMES[item.role ?? 'system'] ?? item.role ?? 'SYSTEM'} contentLength={(item.content ?? '').length} marker={!!item.marker} enabled={order.enabled} active={selected===realIndex} onSelect={()=>setSelected(realIndex)} onToggle={()=>changeOrder(item.identifier,{enabled:!order.enabled})}/>;
+          return <SortablePromptRow key={item.identifier} id={item.identifier} index={ordered.findIndex(x=>x.prompt.identifier===item.identifier)+1} name={item.name} role={ROLE_NAMES[item.role ?? 'system'] ?? item.role ?? 'SYSTEM'} contentLength={(item.content ?? '').length} marker={!!item.marker} enabled={order.enabled} active={selected===realIndex} isOver={overId===item.identifier && draggingId!==item.identifier} onSelect={()=>setSelected(realIndex)} onToggle={()=>changeOrder(item.identifier,{enabled:!order.enabled})}/>;
         })}{visible.length === 0 && <div className="empty-list">没有找到匹配条目</div>}</div>
         </SortableContext><DragOverlay dropAnimation={{ duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' }}>{draggingId ? <div className="drag-overlay">{preset.prompts.find(item=>item.identifier===draggingId)?.name}</div> : null}</DragOverlay>
         </DndContext>
@@ -226,7 +233,7 @@ export default function App() {
           <div className="editor-heading"><div className="title-edit"><input aria-label="条目名称" value={prompt.name} onChange={e => changePrompt({ name: e.target.value })}/><span className="role-chip">{ROLE_NAMES[prompt.role ?? 'system'] ?? prompt.role}</span></div><div className="editor-actions"><button className="icon-button" title="上移" onClick={() => move(prompt.identifier, -1)}><ArrowUp size={16}/></button><button className="icon-button" title="下移" onClick={() => move(prompt.identifier, 1)}><ArrowDown size={16}/></button><select aria-label="消息角色" value={prompt.role ?? 'system'} onChange={e => changePrompt({ role: e.target.value })}><option value="system">System</option><option value="user">User</option><option value="assistant">Assistant</option></select></div></div>
           {prompt.marker && <div className="marker-note"><span>◇</span> 这是酒馆内置注入位，正文由角色卡、世界书或聊天记录提供。</div>}
           <details className="generation-settings"><summary>生成参数 <span>与导入预设字段对应</span></summary><div className="parameter-grid">{PARAMS.map(param=>{const location=parameterLocation(preset,param.keys);const current=location.scope==='oai_settings'?(preset.oai_settings as Record<string,unknown>)[location.key]:preset[location.key];return <label key={param.label}>{param.label}<input type="number" step={param.step} value={Number(current ?? param.fallback)} onChange={e=>setPreset(p=>location.scope==='oai_settings'?({...p,oai_settings:{...(p.oai_settings as Record<string,unknown>),[location.key]:Number(e.target.value)}}):({...p,[location.key]:Number(e.target.value)}))}/></label>})}</div></details>
-          <div className="editor-tools"><span>正文模式</span><button className={renderMarkdown?'mode-toggle active':''} onClick={()=>setRenderMarkdown(v=>!v)}>{renderMarkdown?'渲染预览':'纯文本编辑'}</button><button className={highlightSyntax?'mode-toggle active':''} onClick={()=>setHighlightSyntax(v=>!v)}>语法高亮 {highlightSyntax?'开':'关'}</button></div>
+          <div className="editor-tools"><span>正文模式</span><button className={`mode-toggle ${!renderMarkdown?'active':''}`} onClick={()=>setRenderMarkdown(v=>!v)}>{renderMarkdown?'渲染预览':'纯文本编辑'}</button><button className={highlightSyntax?'mode-toggle active':'mode-toggle'} onClick={()=>setHighlightSyntax(v=>!v)}>语法高亮 {highlightSyntax?'开':'关'}</button></div>
           {renderMarkdown ? <article className="markdown-preview">{renderContent(prompt.content ?? '',true,highlightSyntax)}</article> : <div className={`textarea-wrap ${highlightSyntax?'syntax-enabled':''}`}><pre ref={syntaxLayerRef} className="syntax-layer" aria-hidden="true">{renderContent(prompt.content ?? '',false,highlightSyntax)}<span> </span></pre><div ref={lineRailRef} className="line-rail">{Array.from({length:Math.max(1,(prompt.content ?? '').split('\n').length)},(_,i)=><span key={i}>{String(i+1).padStart(2,'0')}</span>)}</div><textarea ref={textareaRef} spellCheck={false} value={prompt.content ?? ''} onScroll={e=>{if(syntaxLayerRef.current)syntaxLayerRef.current.scrollTop=e.currentTarget.scrollTop;if(lineRailRef.current)lineRailRef.current.scrollTop=e.currentTarget.scrollTop}} onChange={e => changePrompt({ content: e.target.value })} placeholder="在这里编写提示词…" aria-label="提示词正文"/></div>}
           <footer className="editor-footer"><span><i className="save-dot"/> 自动保存在此浏览器</span><span>{wordCount} 词 <i>·</i> {prompt.content?.length ?? 0} 字符</span><span>Ctrl + Enter 在下方新建</span></footer>
         </> : <div className="empty-editor">从左侧选择一条提示词</div>}
