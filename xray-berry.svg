@@ -62,6 +62,5 @@
     </g>
   </defs>
 
-  <rect width="300" height="300" fill="#f5f7fa"/>
   <use href="#xberry" transform="translate(150 150) scale(2) rotate(-8)"/>
 </svg>
