@@ -52,7 +52,10 @@ export default function App() {
   }, [preset, fileName]);
   useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem('atelier-theme', theme); }, [theme]);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); document.getElementById('global-search')?.focus(); } };
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); document.getElementById('global-search')?.focus(); }
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); setModal(true); }
+    };
     window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey);
   }, []);
   const notify = (message: string) => { setToast(message); window.setTimeout(() => setToast(''), 2200); };
@@ -71,7 +74,9 @@ export default function App() {
     const [item] = list.splice(from, 1); list.splice(from < to ? to - 1 : to, 0, item); return { ...g, order: list };
   }) }));
   const addPreset = () => {
-    const data = starterPreset(), name = `新预设 ${library.length + 1}`;
+    const data = starterPreset();
+    let suffix = library.length + 1, name = `新预设 ${suffix}`;
+    while (library.some(item => item.name === name)) name = `新预设 ${++suffix}`;
     setPreset(data); setFileName(name); setSelected(0); notify('已创建新预设');
   };
   const importFile = async (file?: File) => {
@@ -144,7 +149,7 @@ export default function App() {
         {prompt ? <>
           <div className="editor-heading"><div className="title-edit"><input aria-label="条目名称" value={prompt.name} onChange={e => changePrompt({ name: e.target.value })}/><span className="role-chip">{ROLE_NAMES[prompt.role ?? 'system'] ?? prompt.role}</span></div><div className="editor-actions"><button className="icon-button" title="上移" onClick={() => move(prompt.identifier, -1)}><ArrowUp size={16}/></button><button className="icon-button" title="下移" onClick={() => move(prompt.identifier, 1)}><ArrowDown size={16}/></button><select aria-label="消息角色" value={prompt.role ?? 'system'} onChange={e => changePrompt({ role: e.target.value })}><option value="system">System</option><option value="user">User</option><option value="assistant">Assistant</option></select></div></div>
           {prompt.marker && <div className="marker-note"><span>◇</span> 这是酒馆内置注入位，正文由角色卡、世界书或聊天记录提供。</div>}
-          <details className="generation-settings"><summary>生成参数 <span>温度、Top K、Top P 等</span></summary><div className="parameter-grid">{[['temperature','Temperature'],['top_k','Top K'],['top_p','Top P'],['max_context','上下文长度'],['max_tokens','最大回复长度'],['frequency_penalty','Frequency penalty'],['presence_penalty','Presence penalty']].map(([key,label])=><label key={key}>{label}<input type="number" step="0.01" value={Number(preset[key] ?? (key==='temperature'?1:key==='top_p'?1:key==='top_k'?40:0))} onChange={e=>setPreset(p=>({...p,[key]:Number(e.target.value)}))}/></label>)}</div></details>
+          <details className="generation-settings"><summary>生成参数 <span>温度、Top K、Top P 等</span></summary><div className="parameter-grid">{[['temperature','Temperature',0.01,1],['top_k','Top K',1,40],['top_p','Top P',0.01,1],['openai_max_context','上下文长度',1,0],['openai_max_tokens','最大回复长度',1,0],['frequency_penalty','Frequency penalty',0.01,0],['presence_penalty','Presence penalty',0.01,0]].map(([key,label,step,fallback])=><label key={String(key)}>{label}<input type="number" step={Number(step)} value={Number(preset[String(key)] ?? fallback)} onChange={e=>setPreset(p=>({...p,[String(key)]:Number(e.target.value)}))}/></label>)}</div></details>
           <div className="textarea-wrap"><div className="line-rail">{Array.from({length:Math.max(1,(prompt.content ?? '').split('\n').length)},(_,i)=><span key={i}>{String(i+1).padStart(2,'0')}</span>)}</div><textarea spellCheck={false} value={prompt.content ?? ''} onChange={e => changePrompt({ content: e.target.value })} placeholder="在这里编写提示词…" aria-label="提示词正文"/></div>
           <footer className="editor-footer"><span><i className="save-dot"/> 自动保存在此浏览器</span><span>{wordCount} 词 <i>·</i> {prompt.content?.length ?? 0} 字符</span><span>Ctrl + Enter 在下方新建</span></footer>
         </> : <div className="empty-editor">从左侧选择一条提示词</div>}
