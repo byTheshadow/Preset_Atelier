@@ -214,12 +214,6 @@ export default function App() {
     if (j < 0 || j >= list.length) return g;
     [list[i], list[j]] = [list[j], list[i]]; return { ...g, order: list };
   }) }));
-  const moveTo = (id: string, beforeId: string) => setPreset(p => ({ ...p, prompt_order: p.prompt_order.map(g => {
-    if (g !== activeOrder(p)) return g;
-    const list = [...g.order], from = list.findIndex(x => x.identifier === id), to = list.findIndex(x => x.identifier === beforeId);
-    if (from < 0 || to < 0 || from === to) return g;
-    const [item] = list.splice(from, 1); list.splice(to, 0, item); return { ...g, order: list };
-  }) }));
   const onDragEnd = (event: DragEndEvent) => {
     setDraggingId(null);
     setOverId(null);
