@@ -40,3 +40,7 @@ select option{background:#f9fcfa;color:#273e38}
 .line-rail{overflow:hidden;flex:none;font:11px/2.675 ui-monospace,monospace}
 .parameter-grid{grid-template-columns:repeat(2,minmax(125px,1fr))}
 @media(max-width:900px){.parameter-grid{grid-template-columns:repeat(2,minmax(100px,1fr))}.preset-picker{min-width:90px;width:105px}}
+/* Keep the fruit artwork above the glass panels, with enough transparency to read as a watermark. */
+.berry-decoration{z-index:2;opacity:.26}
+.topbar{z-index:3}
+.workspace{z-index:1}
