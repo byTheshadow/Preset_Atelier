@@ -7,6 +7,7 @@ const THEMES = [
   { id: 'violet', label: '紫雾', emoji: '✧' }, { id: 'berry', label: '莓果', emoji: '✿' },
 ];
 const ROLE_NAMES: Record<string, string> = { system: 'SYSTEM', assistant: 'ASSISTANT', user: 'USER' };
+type PresetRecord = { id: string; name: string; data: Preset };
 
 export default function App() {
   const [preset, setPreset] = useState<Preset>(() => {
@@ -19,6 +20,12 @@ export default function App() {
   const [tab, setTab] = useState('统计');
   const [toast, setToast] = useState('');
   const [fileName, setFileName] = useState('我的日常预设');
+  const [library, setLibrary] = useState<PresetRecord[]>(() => {
+    try { const saved = JSON.parse(localStorage.getItem('atelier-library') || '[]') as PresetRecord[]; return Array.isArray(saved) ? saved : []; }
+    catch { return []; }
+  });
+  const [insertBefore, setInsertBefore] = useState('');
+  const [insertNumber, setInsertNumber] = useState('');
   const [modal, setModal] = useState(false);
   const [newName, setNewName] = useState('新提示词');
   const fileRef = useRef<HTMLInputElement>(null);
@@ -33,6 +40,16 @@ export default function App() {
   const wordCount = (prompt?.content ?? '').trim().split(/\s+/).filter(Boolean).length;
 
   useEffect(() => { localStorage.setItem('atelier-preset', JSON.stringify(preset)); }, [preset]);
+  useEffect(() => {
+    setLibrary(current => {
+      const existing = current.findIndex(item => item.name === fileName);
+      const record = { id: existing >= 0 ? current[existing].id : crypto.randomUUID(), name: fileName, data: preset };
+      const next = [...current];
+      if (existing >= 0) next[existing] = record; else next.push(record);
+      localStorage.setItem('atelier-library', JSON.stringify(next));
+      return next;
+    });
+  }, [preset, fileName]);
   useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem('atelier-theme', theme); }, [theme]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); document.getElementById('global-search')?.focus(); } };
@@ -47,9 +64,24 @@ export default function App() {
     if (j < 0 || j >= list.length) return g;
     [list[i], list[j]] = [list[j], list[i]]; return { ...g, order: list };
   }) }));
+  const moveTo = (id: string, beforeId: string) => setPreset(p => ({ ...p, prompt_order: p.prompt_order.map(g => {
+    if (g !== activeOrder(p)) return g;
+    const list = [...g.order], from = list.findIndex(x => x.identifier === id), to = list.findIndex(x => x.identifier === beforeId);
+    if (from < 0 || to < 0 || from === to) return g;
+    const [item] = list.splice(from, 1); list.splice(from < to ? to - 1 : to, 0, item); return { ...g, order: list };
+  }) }));
+  const addPreset = () => {
+    const data = starterPreset(), name = `新预设 ${library.length + 1}`;
+    setPreset(data); setFileName(name); setSelected(0); notify('已创建新预设');
+  };
   const importFile = async (file?: File) => {
     if (!file) return;
-    try { const parsed = parsePreset(JSON.parse(await file.text())); setPreset(parsed); setFileName(file.name.replace(/\.json$/i, '')); setSelected(0); notify('预设已导入'); }
+    try {
+      const parsed = parsePreset(JSON.parse(await file.text())), name = file.name.replace(/\.json$/i, '');
+      const found = library.find(item => item.name === name);
+      setLibrary(current => found ? current.map(item => item.id === found.id ? { ...item, data: parsed } : item) : [...current, { id: crypto.randomUUID(), name, data: parsed }]);
+      setPreset(parsed); setFileName(name); setSelected(0); notify('预设已导入');
+    }
     catch (e) { notify(e instanceof Error ? e.message : '无法读取该文件'); }
   };
   const exportFile = () => {
@@ -63,11 +95,12 @@ export default function App() {
       if (g !== activeOrder(p)) return g;
       const order = [...g.order];
       const selectedId = p.prompts[selected]?.identifier;
-      const insertion = Math.max(0, order.findIndex(o => o.identifier === selectedId) + 1);
+      const explicit = insertNumber ? Math.max(0, Math.min(order.length, Number(insertNumber) - 1)) : insertBefore ? order.findIndex(o => o.identifier === insertBefore) : -1;
+      const insertion = explicit >= 0 ? explicit : Math.max(0, order.findIndex(o => o.identifier === selectedId) + 1);
       order.splice(insertion, 0, { identifier: id, enabled: true });
       return { ...g, order };
     }) }));
-    setSelected(preset.prompts.length); setModal(false); setNewName('新提示词');
+    setSelected(preset.prompts.length); setModal(false); setNewName('新提示词'); setInsertBefore(''); setInsertNumber('');
   };
   const diagnostics = useMemo(() => {
     const issues: string[] = [];
@@ -82,12 +115,17 @@ export default function App() {
     <header className="topbar">
       <div className="brand"><div className="brand-mark"><WandSparkles size={18}/></div><div><div className="brand-name">PRESET ATELIER <span>✳</span></div><div className="brand-sub">预设工坊 <i>·</i> {fileName}</div></div></div>
       <div className="top-actions">
+        <select className="preset-picker" aria-label="选择预设" value={fileName} onChange={e => { const record = library.find(item => item.name === e.target.value); if (record) { setPreset(record.data); setFileName(record.name); setSelected(0); } }}>
+          {[...new Set([...library.map(item => item.name), fileName])].map(name => <option key={name} value={name}>{name}</option>)}
+        </select>
+        <button className="button subtle" onClick={addPreset}><Plus size={15}/> 新预设</button>
         <div className="theme-switch" aria-label="主题切换">{THEMES.map(t => <button key={t.id} title={`${t.label}主题`} className={theme === t.id ? 'theme-dot selected' : 'theme-dot'} onClick={() => setTheme(t.id)}>{t.emoji}</button>)}</div>
         <button className="button subtle" onClick={() => fileRef.current?.click()}><FileUp size={16}/> 导入</button>
         <button className="button primary" onClick={exportFile}><FileDown size={16}/> 导出预设</button>
         <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={e => importFile(e.target.files?.[0])}/>
       </div>
     </header>
+    <div className="berry-decoration" aria-hidden="true"><img src="/xray-berry.svg"/><span>Feeling the beauty of prompts</span></div>
     <main className="workspace">
       <aside className="panel sidebar">
         <div className="panel-heading"><div><span className="eyebrow">PROMPT ORDER</span><h2>条目 <span className="count">{ordered.length}</span></h2></div><button className="icon-button add" title="新建条目" onClick={() => setModal(true)}><Plus size={18}/></button></div>
@@ -95,8 +133,8 @@ export default function App() {
         <div className="list-caption"><span>当前顺序</span><span>{enabledCount} 已启用</span></div>
         <div className="prompt-list">{visible.map(({ prompt: item, order }) => {
           const realIndex = preset.prompts.findIndex(p => p.identifier === item.identifier);
-          return <div key={item.identifier} className={`prompt-row ${selected === realIndex ? 'active' : ''}`}>
-            <button className="row-main" onClick={() => setSelected(realIndex)}><Grip className="grip" size={15}/><span className="row-copy"><strong>{item.name}</strong><small>{ROLE_NAMES[item.role ?? 'system'] ?? item.role} <i>·</i> {item.marker ? '酒馆注入位' : `${(item.content ?? '').length} 字符`}</small></span></button>
+          return <div key={item.identifier} className={`prompt-row ${selected === realIndex ? 'active' : ''}`} draggable onDragStart={e=>e.dataTransfer.setData('text/prompt-id',item.identifier)} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();const moving=e.dataTransfer.getData('text/prompt-id');if(moving)moveTo(moving,item.identifier)}}>
+            <button className="row-main" onClick={() => setSelected(realIndex)}><Grip className="grip" size={15}/><span className="row-number">{String(ordered.findIndex(x=>x.prompt.identifier===item.identifier)+1).padStart(2,'0')}</span><span className="row-copy"><strong>{item.name}</strong><small>{ROLE_NAMES[item.role ?? 'system'] ?? item.role} <i>·</i> {item.marker ? '酒馆注入位' : `${(item.content ?? '').length} 字符`}</small></span></button>
             <button className={`toggle ${order.enabled ? 'on' : ''}`} aria-label={`${order.enabled ? '关闭' : '开启'} ${item.name}`} onClick={() => changeOrder(item.identifier, { enabled: !order.enabled })}><span/></button>
           </div>;
         })}{visible.length === 0 && <div className="empty-list">没有找到匹配条目</div>}</div>
@@ -106,6 +144,7 @@ export default function App() {
         {prompt ? <>
           <div className="editor-heading"><div className="title-edit"><input aria-label="条目名称" value={prompt.name} onChange={e => changePrompt({ name: e.target.value })}/><span className="role-chip">{ROLE_NAMES[prompt.role ?? 'system'] ?? prompt.role}</span></div><div className="editor-actions"><button className="icon-button" title="上移" onClick={() => move(prompt.identifier, -1)}><ArrowUp size={16}/></button><button className="icon-button" title="下移" onClick={() => move(prompt.identifier, 1)}><ArrowDown size={16}/></button><select aria-label="消息角色" value={prompt.role ?? 'system'} onChange={e => changePrompt({ role: e.target.value })}><option value="system">System</option><option value="user">User</option><option value="assistant">Assistant</option></select></div></div>
           {prompt.marker && <div className="marker-note"><span>◇</span> 这是酒馆内置注入位，正文由角色卡、世界书或聊天记录提供。</div>}
+          <details className="generation-settings"><summary>生成参数 <span>温度、Top K、Top P 等</span></summary><div className="parameter-grid">{[['temperature','Temperature'],['top_k','Top K'],['top_p','Top P'],['max_context','上下文长度'],['max_tokens','最大回复长度'],['frequency_penalty','Frequency penalty'],['presence_penalty','Presence penalty']].map(([key,label])=><label key={key}>{label}<input type="number" step="0.01" value={Number(preset[key] ?? (key==='temperature'?1:key==='top_p'?1:key==='top_k'?40:0))} onChange={e=>setPreset(p=>({...p,[key]:Number(e.target.value)}))}/></label>)}</div></details>
           <div className="textarea-wrap"><div className="line-rail">{Array.from({length:Math.max(1,(prompt.content ?? '').split('\n').length)},(_,i)=><span key={i}>{String(i+1).padStart(2,'0')}</span>)}</div><textarea spellCheck={false} value={prompt.content ?? ''} onChange={e => changePrompt({ content: e.target.value })} placeholder="在这里编写提示词…" aria-label="提示词正文"/></div>
           <footer className="editor-footer"><span><i className="save-dot"/> 自动保存在此浏览器</span><span>{wordCount} 词 <i>·</i> {prompt.content?.length ?? 0} 字符</span><span>Ctrl + Enter 在下方新建</span></footer>
         </> : <div className="empty-editor">从左侧选择一条提示词</div>}
@@ -118,6 +157,6 @@ export default function App() {
       </aside>
     </main>
     {toast && <div className="toast"><Check size={15}/>{toast}</div>}
-    {modal && <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setModal(false)}}><div className="modal"><button className="modal-close" onClick={()=>setModal(false)}><X size={18}/></button><span className="eyebrow">NEW PROMPT</span><h2>添加条目</h2><p>新条目会出现在当前顺序的末尾。</p><input autoFocus value={newName} onChange={e=>setNewName(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')addPrompt()}}/><div className="modal-actions"><button className="button subtle" onClick={()=>setModal(false)}>取消</button><button className="button primary" onClick={addPrompt}><Plus size={15}/> 创建条目</button></div></div></div>}
+    {modal && <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setModal(false)}}><div className="modal"><button className="modal-close" onClick={()=>setModal(false)}><X size={18}/></button><span className="eyebrow">NEW PROMPT</span><h2>添加条目</h2><p>可放在当前条目之后，或输入编号，直接插入到该条目前面。</p><input autoFocus value={newName} onChange={e=>setNewName(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')addPrompt()}}/><label className="insert-select">放在编号前面<input type="number" min="1" max={ordered.length} placeholder="留空：当前条目之后" value={insertNumber} onChange={e=>setInsertNumber(e.target.value)}/></label><label className="insert-select">或选择条目<select value={insertBefore} onChange={e=>{setInsertBefore(e.target.value);setInsertNumber('')}}><option value="">当前条目之后</option>{ordered.map(({prompt:item},i)=><option key={item.identifier} value={item.identifier}>#{String(i+1).padStart(2,'0')} {item.name} 之前</option>)}</select></label><div className="modal-actions"><button className="button subtle" onClick={()=>setModal(false)}>取消</button><button className="button primary" onClick={addPrompt}><Plus size={15}/> 创建条目</button></div></div></div>}
   </div>;
 }
