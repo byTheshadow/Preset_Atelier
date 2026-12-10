@@ -1,15 +1,18 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300" width="300" height="300" preserveAspectRatio="xMidYMid meet" overflow="visible">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300" width="300" height="300" preserveAspectRatio="xMidYMid meet">
   <defs>
-    <radialGradient id="petal" cx=".3" cy=".22" r=".9"><stop stop-color="#fff" stop-opacity=".96"/><stop offset=".42" stop-color="#ffd9e9" stop-opacity=".92"/><stop offset="1" stop-color="#d94f8b" stop-opacity=".76"/></radialGradient>
-    <radialGradient id="heart"><stop stop-color="#fff7db"/><stop offset=".58" stop-color="#ffc36b"/><stop offset="1" stop-color="#ee8a62"/></radialGradient>
-    <filter id="glow"><feGaussianBlur stdDeviation="10"/></filter>
+    <radialGradient id="petal" cx=".28" cy=".2" r=".95"><stop stop-color="#fff" stop-opacity=".98"/><stop offset=".45" stop-color="#ffdbe9" stop-opacity=".94"/><stop offset="1" stop-color="#dc5b91" stop-opacity=".82"/></radialGradient>
+    <radialGradient id="heart" cx=".35" cy=".28" r=".85"><stop stop-color="#fff9df"/><stop offset=".62" stop-color="#ffd37e"/><stop offset="1" stop-color="#ee9668"/></radialGradient>
+    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="9"/></filter>
   </defs>
-  <circle cx="150" cy="150" r="118" fill="#e85191" opacity=".2" filter="url(#glow)"/>
-  <g fill="url(#petal)" stroke="#c54b80" stroke-opacity=".38" stroke-width="2">
-    <ellipse cx="150" cy="91" rx="31" ry="65"/><ellipse cx="150" cy="91" rx="31" ry="65" transform="rotate(45 150 150)"/>
-    <ellipse cx="150" cy="91" rx="31" ry="65" transform="rotate(90 150 150)"/><ellipse cx="150" cy="91" rx="31" ry="65" transform="rotate(135 150 150)"/>
+  <circle cx="150" cy="150" r="119" fill="#e85191" opacity=".16" filter="url(#glow)"/>
+  <circle cx="150" cy="150" r="112" fill="#f8a9c8" fill-opacity=".22" stroke="#fff" stroke-opacity=".7" stroke-width="3"/>
+  <g fill="url(#petal)" stroke="#c54b80" stroke-opacity=".42" stroke-width="1.6">
+    <ellipse cx="150" cy="98" rx="24" ry="56"/>
+    <ellipse cx="150" cy="98" rx="24" ry="56" transform="rotate(45 150 150)"/>
+    <ellipse cx="150" cy="98" rx="24" ry="56" transform="rotate(90 150 150)"/>
+    <ellipse cx="150" cy="98" rx="24" ry="56" transform="rotate(135 150 150)"/>
   </g>
-  <circle cx="150" cy="150" r="35" fill="url(#heart)" stroke="#fff" stroke-opacity=".75" stroke-width="3"/>
-  <g fill="#fff" opacity=".75"><circle cx="142" cy="139" r="3"/><circle cx="157" cy="137" r="2"/><circle cx="164" cy="151" r="2.5"/><circle cx="149" cy="159" r="2"/><circle cx="138" cy="153" r="1.8"/></g>
-  <circle cx="150" cy="150" r="106" fill="none" stroke="#fff" stroke-opacity=".32" stroke-width="2"/>
+  <circle cx="150" cy="150" r="31" fill="url(#heart)" stroke="#fff" stroke-opacity=".9" stroke-width="3"/>
+  <g fill="#fff" opacity=".78"><circle cx="141" cy="139" r="3"/><circle cx="157" cy="138" r="2.4"/><circle cx="163" cy="151" r="2.5"/><circle cx="149" cy="160" r="2.2"/><circle cx="137" cy="153" r="2"/></g>
+  <circle cx="150" cy="150" r="105" fill="none" stroke="#fff" stroke-opacity=".56" stroke-width="2"/>
 </svg>

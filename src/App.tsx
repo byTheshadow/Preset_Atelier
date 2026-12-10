@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { ArrowDown, ArrowUp, Check, ChevronDown, Command, FileDown, FileUp, Grip, Plus, Search, ShieldCheck, Trash2, WandSparkles, X } from 'lucide-react';
 import { DndContext, MeasuringStrategy, PointerSensor, closestCenter, pointerWithin, useSensor, useSensors, type CollisionDetection, type DragEndEvent, type DragMoveEvent, type DragOverEvent } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
@@ -10,7 +10,7 @@ const THEMES = [
   { id: 'violet', label: '紫雾', emoji: '✧', motif: '漂浮水母' }, { id: 'berry', label: '莓果', emoji: '✿', motif: '花朵切片' },
   { id: 'grape', label: '绿葡萄', emoji: '❉', motif: '绿葡萄串' },
 ];
-const MOTIF_SRC: Record<string, string> = { island: '/xray-berry.svg', citrus: '/xray-citrus.svg', violet: '/xray-jellyfish.svg', berry: '/xray-flower.svg', grape: '/xray-grape.svg' };
+const MOTIF_SRC: Record<string, string> = { island: 'xray-berry.svg', citrus: 'xray-citrus.svg', violet: 'xray-jellyfish.svg', berry: 'xray-flower.svg', grape: 'xray-grape.svg' };
 const pointerFirstCollision: CollisionDetection = args => {
   const pointerHits = pointerWithin(args).filter(hit => hit.id !== args.active.id);
   if (pointerHits.length) return pointerHits;
@@ -302,7 +302,7 @@ export default function App() {
     return issues;
   }, [preset, group]);
 
-  return <div className="app-shell">
+  return <div className="app-shell" style={{ '--motif-art': `url("${import.meta.env.BASE_URL}${MOTIF_SRC[theme] ?? MOTIF_SRC.island}")` } as CSSProperties}>
     <div className="glow glow-a"/><div className="glow glow-b"/><div className="grain"/>
     <header className="topbar">
       <div className="brand"><div className="brand-mark"><WandSparkles size={18}/></div><div><div className="brand-name">PRESET ATELIER <span>✳</span></div><div className="brand-sub">预设工坊 <i>·</i> {fileName}</div></div></div>
@@ -316,7 +316,7 @@ export default function App() {
         <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={e => importFile(e.target.files?.[0])}/>
       </div>
     </header>
-    <div className={`berry-decoration motif-${theme}`} aria-hidden="true"><img src={MOTIF_SRC[theme] ?? MOTIF_SRC.island} alt=""/><span>Feeling the beauty of objects</span></div>
+    <div className={`berry-decoration motif-${theme}`} aria-hidden="true"><img src={`${import.meta.env.BASE_URL}${MOTIF_SRC[theme] ?? MOTIF_SRC.island}`} alt=""/><span>Feeling the beauty of objects</span></div>
     <main className="workspace">
       <aside className="panel sidebar">
         <div className="panel-heading"><div><span className="eyebrow">PROMPT ORDER</span><h2>条目 <span className="count">{ordered.length}</span></h2></div><button className="icon-button add" title="新建条目" onClick={() => setModal(true)}><Plus size={18}/></button></div>

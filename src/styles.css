@@ -47,10 +47,6 @@ select option{background:#f9fcfa;color:#273e38}
 .berry-decoration{opacity:.42}
 
 /* Theme artwork mirrors the four motif/color pairings from the prototype. */
-:root{--motif-art:url('/xray-berry.svg')}
-:root[data-theme="citrus"]{--motif-art:url('/xray-citrus.svg')}
-:root[data-theme="violet"]{--motif-art:url('/xray-jellyfish.svg')}
-:root[data-theme="berry"]{--motif-art:url('/xray-flower.svg')}
 .editor-panel::after{background:var(--motif-art) center/contain no-repeat}
 .berry-decoration img{mix-blend-mode:normal;filter:saturate(1.04)}
 
@@ -102,7 +98,14 @@ select option{background:#f9fcfa;color:#273e38}
 /* Blueberry owns the blue accent; green is reserved for the separate grape motif. */
 :root:not([data-theme]),:root[data-theme="island"]{--bg:#eaf2fa;--ink:#20374c;--muted:#607b90;--accent:#2868a6;--accent-bright:#6ca7e2;--soft:rgba(62,133,206,.11);--glass:rgba(248,252,255,.72);--glass-strong:rgba(251,253,255,.92);--glow:rgba(105,173,234,.26);--shadow:0 30px 70px -38px rgba(40,104,166,.4)}
 :root[data-theme="grape"]{--bg:#edf5eb;--ink:#254334;--muted:#607768;--accent:#2b8555;--accent-bright:#76c66a;--soft:rgba(67,157,88,.12);--glass:rgba(248,253,246,.72);--glass-strong:rgba(251,255,249,.92);--glow:rgba(118,198,106,.24);--shadow:0 30px 70px -38px rgba(43,133,85,.4)}
-:root[data-theme="grape"]{--motif-art:url('/xray-grape.svg')}
+
+/* Theme-tinted scrollbars stay quiet until hover and match the active accent. */
+*{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--accent) 38%,transparent) transparent}
+*::-webkit-scrollbar{width:10px;height:10px}
+*::-webkit-scrollbar-track{background:transparent;border-radius:999px}
+*::-webkit-scrollbar-thumb{min-height:34px;border:3px solid transparent;border-radius:999px;background:color-mix(in srgb,var(--accent) 34%,transparent);background-clip:padding-box;transition:background-color .2s ease}
+*::-webkit-scrollbar-thumb:hover{background:color-mix(in srgb,var(--accent) 60%,transparent);background-clip:padding-box}
+*::-webkit-scrollbar-corner{background:transparent}
 
 /* The art has safe geometry now: neither the page decoration nor the editor watermark crops petals. */
 .berry-decoration{overflow:visible!important;clip-path:none;contain:none}
