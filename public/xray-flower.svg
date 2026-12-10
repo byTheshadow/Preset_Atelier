@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300" width="300" height="300">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300" width="300" height="300" preserveAspectRatio="xMidYMid meet" overflow="visible">
   <defs>
     <radialGradient id="petal" cx=".3" cy=".22" r=".9"><stop stop-color="#fff" stop-opacity=".96"/><stop offset=".42" stop-color="#ffd9e9" stop-opacity=".92"/><stop offset="1" stop-color="#d94f8b" stop-opacity=".76"/></radialGradient>
     <radialGradient id="heart"><stop stop-color="#fff7db"/><stop offset=".58" stop-color="#ffc36b"/><stop offset="1" stop-color="#ee8a62"/></radialGradient>

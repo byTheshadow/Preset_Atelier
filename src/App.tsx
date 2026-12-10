@@ -1,21 +1,89 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Check, ChevronDown, Command, FileDown, FileUp, Grip, Plus, Search, ShieldCheck, WandSparkles, X } from 'lucide-react';
-import { DndContext, DragOverlay, MeasuringStrategy, PointerSensor, closestCenter, pointerWithin, useSensor, useSensors, type CollisionDetection, type DragEndEvent } from '@dnd-kit/core';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { ArrowDown, ArrowUp, Check, ChevronDown, Command, FileDown, FileUp, Grip, Plus, Search, ShieldCheck, Trash2, WandSparkles, X } from 'lucide-react';
+import { DndContext, MeasuringStrategy, PointerSensor, closestCenter, pointerWithin, useSensor, useSensors, type CollisionDetection, type DragEndEvent, type DragMoveEvent, type DragOverEvent } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { activeOrder, parsePreset, starterPreset, type OrderItem, type Preset, type Prompt } from './preset';
 
 const THEMES = [
-  { id: 'island', label: '青屿', emoji: '◌', motif: '蓝莓切片' }, { id: 'citrus', label: '柑橘', emoji: '✳', motif: '柑橘切片' },
+  { id: 'island', label: '蓝莓', emoji: '●', motif: '蓝莓切片' }, { id: 'citrus', label: '柑橘', emoji: '✳', motif: '柑橘切片' },
   { id: 'violet', label: '紫雾', emoji: '✧', motif: '漂浮水母' }, { id: 'berry', label: '莓果', emoji: '✿', motif: '花朵切片' },
+  { id: 'grape', label: '绿葡萄', emoji: '❉', motif: '绿葡萄串' },
 ];
-const MOTIF_SRC: Record<string, string> = { island: '/xray-berry.svg', citrus: '/xray-citrus.svg', violet: '/xray-jellyfish.svg', berry: '/xray-flower.svg' };
+const MOTIF_SRC: Record<string, string> = { island: '/xray-berry.svg', citrus: '/xray-citrus.svg', violet: '/xray-jellyfish.svg', berry: '/xray-flower.svg', grape: '/xray-grape.svg' };
 const pointerFirstCollision: CollisionDetection = args => {
   const pointerHits = pointerWithin(args).filter(hit => hit.id !== args.active.id);
-  return pointerHits.length ? pointerHits : closestCenter(args);
+  if (pointerHits.length) return pointerHits;
+  return closestCenter(args).filter(hit => hit.id !== args.active.id);
 };
 const ROLE_NAMES: Record<string, string> = { system: 'SYSTEM', assistant: 'ASSISTANT', user: 'USER' };
 type PresetRecord = { id: string; name: string; data: Preset };
+type SelectOption = { value: string; label: string };
+
+function CustomSelect({ value, options, onChange, ariaLabel, className = '' }: {
+  value: string; options: SelectOption[]; onChange: (value: string) => void; ariaLabel: string; className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(Math.max(0, options.findIndex(option => option.value === value)));
+  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const listboxId = useId();
+  const selectedIndex = Math.max(0, options.findIndex(option => option.value === value));
+  const selected = options[selectedIndex] ?? options[0];
+
+  useEffect(() => {
+    setActiveIndex(selectedIndex);
+  }, [selectedIndex]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [open]);
+
+  const choose = (option: SelectOption) => {
+    onChange(option.value);
+    setOpen(false);
+    triggerRef.current?.focus();
+  };
+
+  const onTriggerKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    const key = event.key;
+    if (key === 'Tab') { setOpen(false); return; }
+    if (key === 'Escape') { event.preventDefault(); setOpen(false); return; }
+    if (key === 'Enter' || key === ' ') {
+      event.preventDefault();
+      if (open) choose(options[activeIndex] ?? selected);
+      else { setActiveIndex(selectedIndex); setOpen(true); }
+      return;
+    }
+    if (key === 'ArrowDown' || key === 'ArrowUp') {
+      event.preventDefault();
+      const delta = key === 'ArrowDown' ? 1 : -1;
+      if (!open) { setActiveIndex(selectedIndex); setOpen(true); return; }
+      setActiveIndex(index => (index + delta + options.length) % options.length);
+    }
+    if (key === 'Home' || key === 'End') {
+      event.preventDefault();
+      setOpen(true);
+      setActiveIndex(key === 'Home' ? 0 : Math.max(0, options.length - 1));
+    }
+  };
+
+  return <div ref={rootRef} className={`custom-select ${className}`}>
+    <button ref={triggerRef} type="button" className="custom-select-trigger" aria-label={ariaLabel} aria-haspopup="listbox" aria-expanded={open} aria-controls={listboxId} onClick={() => { setActiveIndex(selectedIndex); setOpen(current => !current); }} onKeyDown={onTriggerKeyDown}>
+      <span>{selected?.label ?? ''}</span><ChevronDown size={14} aria-hidden="true" />
+    </button>
+    {open && <div id={listboxId} className="custom-select-menu" role="listbox" aria-label={ariaLabel}>
+      {options.map((option, index) => <div key={option.value} role="option" aria-selected={option.value === value} className={`custom-select-option ${option.value === value ? 'selected' : ''} ${index === activeIndex ? 'active' : ''}`} onMouseEnter={() => setActiveIndex(index)} onMouseDown={event => event.preventDefault()} onClick={() => choose(option)}>
+        <span>{option.label}</span>{option.value === value && <Check size={14} aria-hidden="true" />}
+      </div>)}
+    </div>}
+  </div>;
+}
 
 function renderContent(source: string, markdown: boolean, highlight = true) {
   const tokenPattern = /({{[^{}]+}}|<\/?[a-z][^>]*>|<!--.*?-->|(?:temperature|temp_openai|top_[a-z]+(?:_openai)?|top_a|min_p(?:_openai)?|frequency_penalty|freq_pen_openai|presence_penalty|pres_pen_openai|repetition_penalty(?:_openai)?|openai_max_(?:context|tokens)|max_(?:context|tokens))\s*[:=]\s*-?\d+(?:\.\d+)?|\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/gi;
@@ -67,13 +135,14 @@ function parameterLocation(preset: Preset, aliases: string[]) {
   return { scope: 'root', key: aliases.find(alias => alias in preset) ?? aliases[0] };
 }
 
-function SortablePromptRow({ id, index, name, role, contentLength, marker, enabled, active, isOver, onSelect, onToggle }: {
-  id: string; index: number; name: string; role: string; contentLength: number; marker: boolean; enabled: boolean; active: boolean; isOver: boolean; onSelect: () => void; onToggle: () => void;
+function SortablePromptRow({ id, index, name, role, contentLength, marker, enabled, active, isOver, dropPosition, onSelect, onToggle }: {
+  id: string; index: number; name: string; role: string; contentLength: number; marker: boolean; enabled: boolean; active: boolean; isOver: boolean; dropPosition: 'before' | 'after' | null; onSelect: () => void; onToggle: () => void;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
   return <div ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }} className={`prompt-row ${active ? 'active' : ''} ${isDragging ? 'dragging' : ''} ${isOver ? 'drop-target' : ''}`}>
     <button className="row-main" onClick={onSelect}><span className="drag-handle" {...attributes} {...listeners} onClick={e=>e.stopPropagation()} aria-label={`拖动排序：${name}`}><Grip className="grip" size={15}/></span><span className="row-number">{String(index).padStart(2,'0')}</span><span className="row-copy"><strong>{name}</strong><small>{role} <i>·</i> {marker ? '酒馆注入位' : `${contentLength} 字符`}</small></span></button>
     <button className={`toggle ${enabled ? 'on' : ''}`} aria-label={`${enabled ? '关闭' : '开启'} ${name}`} onClick={onToggle}><span/></button>
+    {isOver && dropPosition && <div className={`drop-indicator ${dropPosition}`} aria-hidden="true"><span/><b>放在这里</b><span/></div>}
   </div>;
 }
 
@@ -96,9 +165,11 @@ export default function App() {
   const [insertNumber, setInsertNumber] = useState('');
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [overId, setOverId] = useState<string | null>(null);
+  const [dropPosition, setDropPosition] = useState<'before' | 'after' | null>(null);
   const [renderMarkdown, setRenderMarkdown] = useState(false);
   const [highlightSyntax, setHighlightSyntax] = useState(true);
   const [modal, setModal] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [newName, setNewName] = useState('新提示词');
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
   const fileRef = useRef<HTMLInputElement>(null);
@@ -152,14 +223,54 @@ export default function App() {
   const onDragEnd = (event: DragEndEvent) => {
     setDraggingId(null);
     setOverId(null);
+    const finalDropPosition = dropPosition;
+    setDropPosition(null);
     const activeId = String(event.active.id), overId = event.over ? String(event.over.id) : '';
-    if (overId && activeId !== overId) moveTo(activeId, overId);
+    if (!overId || activeId === overId) return;
+    const overRect = event.over?.rect;
+    const activeRect = event.active.rect.current.translated;
+    const movingDown = (group?.order.findIndex(item => item.identifier === activeId) ?? -1) < (group?.order.findIndex(item => item.identifier === overId) ?? -1);
+    const pointerBelowOver = finalDropPosition ? finalDropPosition === 'after' : overRect && activeRect ? activeRect.top + activeRect.height / 2 > overRect.top + overRect.height / 2 : movingDown;
+    setPreset(current => ({ ...current, prompt_order: current.prompt_order.map(g => {
+      if (g !== activeOrder(current)) return g;
+      const list = [...g.order];
+      const from = list.findIndex(item => item.identifier === activeId);
+      const over = list.findIndex(item => item.identifier === overId);
+      if (from < 0 || over < 0 || from === over) return g;
+      const [item] = list.splice(from, 1);
+      const destination = from < over
+        ? (pointerBelowOver ? over : Math.max(0, over - 1))
+        : (pointerBelowOver ? Math.min(list.length, over + 1) : over);
+      list.splice(destination, 0, item);
+      return { ...g, order: list };
+    }) }));
+  };
+  const updateDropPreview = (event: DragOverEvent | DragMoveEvent) => {
+    const over = event.over;
+    setOverId(over ? String(over.id) : null);
+    if (!over) { setDropPosition(null); return; }
+    const activeRect = event.active.rect.current.translated;
+    const pointerCenter = activeRect ? activeRect.top + activeRect.height / 2 : over.rect.top;
+    setDropPosition(pointerCenter > over.rect.top + over.rect.height / 2 ? 'after' : 'before');
   };
   const addPreset = () => {
     const data = starterPreset();
     let suffix = library.length + 1, name = `新预设 ${suffix}`;
     while (library.some(item => item.name === name)) name = `新预设 ${++suffix}`;
     setPreset(data); setFileName(name); setSelected(0); notify('已创建新预设');
+  };
+  const deleteCurrentPreset = () => {
+    if (library.length <= 1) { setConfirmDelete(false); notify('至少保留一个预设，当前预设未删除'); return; }
+    const currentIndex = library.findIndex(item => item.name === fileName);
+    const remaining = library.filter(item => item.name !== fileName);
+    const next = remaining[Math.max(0, Math.min(currentIndex, remaining.length - 1))] ?? remaining[0];
+    if (!next) return;
+    setLibrary(remaining);
+    setPreset(parsePreset(next.data));
+    setFileName(next.name);
+    setSelected(0);
+    setConfirmDelete(false);
+    notify(`已删除「${fileName}」`);
   };
   const importFile = async (file?: File) => {
     if (!file) return;
@@ -202,9 +313,8 @@ export default function App() {
     <header className="topbar">
       <div className="brand"><div className="brand-mark"><WandSparkles size={18}/></div><div><div className="brand-name">PRESET ATELIER <span>✳</span></div><div className="brand-sub">预设工坊 <i>·</i> {fileName}</div></div></div>
       <div className="top-actions">
-        <select className="preset-picker" aria-label="选择预设" value={fileName} onChange={e => { const record = library.find(item => item.name === e.target.value); if (record) { setPreset(record.data); setFileName(record.name); setSelected(0); } }}>
-          {[...new Set([...library.map(item => item.name), fileName])].map(name => <option key={name} value={name}>{name}</option>)}
-        </select>
+        <CustomSelect className="preset-picker" ariaLabel="选择预设" value={fileName} options={[...new Set([...library.map(item => item.name), fileName])].map(name => ({ value: name, label: name }))} onChange={name => { const record = library.find(item => item.name === name); if (record) { setPreset(record.data); setFileName(record.name); setSelected(0); } }}/>
+        <button className="icon-button preset-delete" type="button" aria-label={library.length > 1 ? `删除预设 ${fileName}` : '至少保留一个预设，无法删除'} title={library.length > 1 ? '删除当前预设' : '至少保留一个预设'} disabled={library.length <= 1} onClick={() => setConfirmDelete(true)}><Trash2 size={16}/></button>
         <button className="button subtle" onClick={addPreset}><Plus size={15}/> 新预设</button>
         <div className="theme-switch" aria-label="主题切换">{THEMES.map(t => <button key={t.id} title={`${t.label}主题 · ${t.motif}`} className={theme === t.id ? 'theme-dot selected' : 'theme-dot'} onClick={() => setTheme(t.id)}>{t.emoji}</button>)}</div>
         <button className="button subtle" onClick={() => fileRef.current?.click()}><FileUp size={16}/> 导入</button>
@@ -218,19 +328,19 @@ export default function App() {
         <div className="panel-heading"><div><span className="eyebrow">PROMPT ORDER</span><h2>条目 <span className="count">{ordered.length}</span></h2></div><button className="icon-button add" title="新建条目" onClick={() => setModal(true)}><Plus size={18}/></button></div>
         <label className="searchbox"><Search size={15}/><input id="global-search" value={query} onChange={e => setQuery(e.target.value)} placeholder="搜索条目与正文…"/><kbd><Command size={10}/> K</kbd></label>
         <div className="list-caption"><span>当前顺序</span><span>{enabledCount} 已启用</span></div>
-        <DndContext sensors={sensors} collisionDetection={pointerFirstCollision} measuring={{ droppable: { strategy: MeasuringStrategy.Always } }} autoScroll onDragStart={event=>{setDraggingId(String(event.active.id));setOverId(null)}} onDragOver={event=>setOverId(event.over ? String(event.over.id) : null)} onDragCancel={()=>{setDraggingId(null);setOverId(null)}} onDragEnd={onDragEnd}>
+        <DndContext sensors={sensors} collisionDetection={pointerFirstCollision} measuring={{ droppable: { strategy: MeasuringStrategy.Always } }} autoScroll onDragStart={event=>{setDraggingId(String(event.active.id));setOverId(null);setDropPosition(null)}} onDragMove={updateDropPreview} onDragOver={updateDropPreview} onDragCancel={()=>{setDraggingId(null);setOverId(null);setDropPosition(null)}} onDragEnd={onDragEnd}>
         <SortableContext items={visible.map(x=>x.prompt.identifier)} strategy={verticalListSortingStrategy}>
         <div className="prompt-list">{visible.map(({ prompt: item, order }) => {
           const realIndex = preset.prompts.findIndex(p => p.identifier === item.identifier);
-          return <SortablePromptRow key={item.identifier} id={item.identifier} index={ordered.findIndex(x=>x.prompt.identifier===item.identifier)+1} name={item.name} role={ROLE_NAMES[item.role ?? 'system'] ?? item.role ?? 'SYSTEM'} contentLength={(item.content ?? '').length} marker={!!item.marker} enabled={order.enabled} active={selected===realIndex} isOver={overId===item.identifier && draggingId!==item.identifier} onSelect={()=>setSelected(realIndex)} onToggle={()=>changeOrder(item.identifier,{enabled:!order.enabled})}/>;
+          return <SortablePromptRow key={item.identifier} id={item.identifier} index={ordered.findIndex(x=>x.prompt.identifier===item.identifier)+1} name={item.name} role={ROLE_NAMES[item.role ?? 'system'] ?? item.role ?? 'SYSTEM'} contentLength={(item.content ?? '').length} marker={!!item.marker} enabled={order.enabled} active={selected===realIndex} isOver={overId===item.identifier && draggingId!==item.identifier} dropPosition={overId===item.identifier && draggingId!==item.identifier ? dropPosition : null} onSelect={()=>setSelected(realIndex)} onToggle={()=>changeOrder(item.identifier,{enabled:!order.enabled})}/>;
         })}{visible.length === 0 && <div className="empty-list">没有找到匹配条目</div>}</div>
-        </SortableContext><DragOverlay dropAnimation={{ duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' }}>{draggingId ? <div className="drag-overlay">{preset.prompts.find(item=>item.identifier===draggingId)?.name}</div> : null}</DragOverlay>
+        </SortableContext>
         </DndContext>
         <div className="sidebar-footer"><ShieldCheck size={15}/><span>{diagnostics.length ? `${diagnostics.length} 项结构检查提示` : '结构检查通过'}</span><ChevronDown size={14}/></div>
       </aside>
       <section className="panel editor-panel">
         {prompt ? <>
-          <div className="editor-heading"><div className="title-edit"><input aria-label="条目名称" value={prompt.name} onChange={e => changePrompt({ name: e.target.value })}/><span className="role-chip">{ROLE_NAMES[prompt.role ?? 'system'] ?? prompt.role}</span></div><div className="editor-actions"><button className="icon-button" title="上移" onClick={() => move(prompt.identifier, -1)}><ArrowUp size={16}/></button><button className="icon-button" title="下移" onClick={() => move(prompt.identifier, 1)}><ArrowDown size={16}/></button><select aria-label="消息角色" value={prompt.role ?? 'system'} onChange={e => changePrompt({ role: e.target.value })}><option value="system">System</option><option value="user">User</option><option value="assistant">Assistant</option></select></div></div>
+          <div className="editor-heading"><div className="title-edit"><input aria-label="条目名称" value={prompt.name} onChange={e => changePrompt({ name: e.target.value })}/><span className="role-chip">{ROLE_NAMES[prompt.role ?? 'system'] ?? prompt.role}</span></div><div className="editor-actions"><button className="icon-button" title="上移" onClick={() => move(prompt.identifier, -1)}><ArrowUp size={16}/></button><button className="icon-button" title="下移" onClick={() => move(prompt.identifier, 1)}><ArrowDown size={16}/></button><CustomSelect className="role-picker" ariaLabel="消息角色" value={prompt.role ?? 'system'} options={[{ value: 'system', label: 'System' }, { value: 'user', label: 'User' }, { value: 'assistant', label: 'Assistant' }]} onChange={role => changePrompt({ role })}/></div></div>
           {prompt.marker && <div className="marker-note"><span>◇</span> 这是酒馆内置注入位，正文由角色卡、世界书或聊天记录提供。</div>}
           <details className="generation-settings"><summary>生成参数 <span>与导入预设字段对应</span></summary><div className="parameter-grid">{PARAMS.map(param=>{const location=parameterLocation(preset,param.keys);const current=location.scope==='oai_settings'?(preset.oai_settings as Record<string,unknown>)[location.key]:preset[location.key];return <label key={param.label}>{param.label}<input type="number" step={param.step} value={Number(current ?? param.fallback)} onChange={e=>setPreset(p=>location.scope==='oai_settings'?({...p,oai_settings:{...(p.oai_settings as Record<string,unknown>),[location.key]:Number(e.target.value)}}):({...p,[location.key]:Number(e.target.value)}))}/></label>})}</div></details>
           <div className="editor-tools"><span>正文模式</span><button className={`mode-toggle ${!renderMarkdown?'active':''}`} onClick={()=>setRenderMarkdown(v=>!v)}>{renderMarkdown?'渲染预览':'纯文本编辑'}</button><button className={highlightSyntax?'mode-toggle active':'mode-toggle'} onClick={()=>setHighlightSyntax(v=>!v)}>语法高亮 {highlightSyntax?'开':'关'}</button></div>
@@ -246,6 +356,7 @@ export default function App() {
       </aside>
     </main>
     {toast && <div className="toast"><Check size={15}/>{toast}</div>}
-    {modal && <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setModal(false)}}><div className="modal"><button className="modal-close" onClick={()=>setModal(false)}><X size={18}/></button><span className="eyebrow">NEW PROMPT</span><h2>添加条目</h2><p>可放在当前条目之后，或输入编号，直接插入到该条目前面。</p><input autoFocus value={newName} onChange={e=>setNewName(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')addPrompt()}}/><label className="insert-select">放在编号前面<input type="number" min="1" max={ordered.length} placeholder="留空：当前条目之后" value={insertNumber} onChange={e=>setInsertNumber(e.target.value)}/></label><label className="insert-select">或选择条目<select value={insertBefore} onChange={e=>{setInsertBefore(e.target.value);setInsertNumber('')}}><option value="">当前条目之后</option>{ordered.map(({prompt:item},i)=><option key={item.identifier} value={item.identifier}>#{String(i+1).padStart(2,'0')} {item.name} 之前</option>)}</select></label><div className="modal-actions"><button className="button subtle" onClick={()=>setModal(false)}>取消</button><button className="button primary" onClick={addPrompt}><Plus size={15}/> 创建条目</button></div></div></div>}
+    {modal && <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setModal(false)}}><div className="modal"><button className="modal-close" onClick={()=>setModal(false)}><X size={18}/></button><span className="eyebrow">NEW PROMPT</span><h2>添加条目</h2><p>可放在当前条目之后，或输入编号，直接插入到该条目前面。</p><input autoFocus value={newName} onChange={e=>setNewName(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')addPrompt()}}/><label className="insert-select">放在编号前面<input type="number" min="1" max={ordered.length} placeholder="留空：当前条目之后" value={insertNumber} onChange={e=>setInsertNumber(e.target.value)}/></label><label className="insert-select">或选择条目前面<CustomSelect ariaLabel="选择插入位置" value={insertBefore} options={[{ value: '', label: '当前条目之后' }, ...ordered.map(({prompt:item},i) => ({ value: item.identifier, label: `#${String(i+1).padStart(2,'0')} ${item.name} 之前` }))]} onChange={value => { setInsertBefore(value); setInsertNumber(''); }}/></label><div className="modal-actions"><button className="button subtle" onClick={()=>setModal(false)}>取消</button><button className="button primary" onClick={addPrompt}><Plus size={15}/> 创建条目</button></div></div></div>}
+    {confirmDelete && <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setConfirmDelete(false)}}><div className="modal danger-modal"><button className="modal-close" onClick={()=>setConfirmDelete(false)}><X size={18}/></button><span className="eyebrow">DELETE PRESET</span><h2>删除当前预设？</h2><p>「{fileName}」及其本地保存内容会从此工作台移除。导出的 JSON 文件不会受影响。</p><div className="modal-actions"><button className="button subtle" onClick={()=>setConfirmDelete(false)}>取消</button><button className="button danger" onClick={deleteCurrentPreset}><Trash2 size={15}/> 确认删除</button></div></div></div>}
   </div>;
 }
