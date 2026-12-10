@@ -1,7 +1,8 @@
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type Prompt = { identifier: string; name: string; content?: string; role?: string; marker?: boolean; system_prompt?: boolean; [key: string]: unknown };
 export type OrderItem = { identifier: string; enabled: boolean; [key: string]: unknown };
-export type Preset = { prompts: Prompt[]; prompt_order: Array<{ character_id: number; order: OrderItem[]; [key: string]: unknown }>; [key: string]: unknown };
+export type OrderGroup = { character_id: number; order: OrderItem[]; [key: string]: unknown };
+export type Preset = { prompts: Prompt[]; prompt_order: OrderGroup[]; [key: string]: unknown };
 
 export function parsePreset(input: unknown): Preset {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('文件内容不是 JSON 对象');
@@ -12,7 +13,7 @@ export function parsePreset(input: unknown): Preset {
   return structuredClone(input) as Preset;
 }
 
-export function activeOrder(preset: Preset) {
+export function activeOrder(preset: Preset): OrderGroup | undefined {
   return preset.prompt_order.find(group => group.character_id === 100000) ?? preset.prompt_order.find(group => group.character_id === 100001) ?? preset.prompt_order[0];
 }
 

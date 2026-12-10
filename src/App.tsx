@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Check, ChevronDown, Command, FileDown, FileUp, Grip, Moon, Plus, Search, ShieldCheck, Sun, WandSparkles, X } from 'lucide-react';
-import { activeOrder, parsePreset, starterPreset, type Preset } from './preset';
+import { ArrowDown, ArrowUp, Check, ChevronDown, Command, FileDown, FileUp, Grip, Plus, Search, ShieldCheck, WandSparkles, X } from 'lucide-react';
+import { activeOrder, parsePreset, starterPreset, type OrderItem, type Preset, type Prompt } from './preset';
 
 const THEMES = [
   { id: 'island', label: '青屿', emoji: '◌' }, { id: 'citrus', label: '柑橘', emoji: '✳' },
@@ -26,7 +26,7 @@ export default function App() {
   const group = activeOrder(preset);
   const ordered = useMemo(() => {
     const byId = new Map(preset.prompts.map(p => [p.identifier, p]));
-    return (group?.order ?? []).map(o => ({ order: o, prompt: byId.get(o.identifier) })).filter((x): x is {order: typeof group.order[number]; prompt: typeof preset.prompts[number]} => !!x.prompt);
+    return (group?.order ?? []).map(o => ({ order: o, prompt: byId.get(o.identifier) })).filter((x): x is { order: OrderItem; prompt: Prompt } => !!x.prompt);
   }, [preset, group]);
   const visible = ordered.filter(x => `${x.prompt.name} ${x.prompt.content ?? ''}`.toLowerCase().includes(query.toLowerCase()));
   const enabledCount = ordered.filter(x => x.order.enabled).length;
