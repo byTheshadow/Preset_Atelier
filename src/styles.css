@@ -257,3 +257,17 @@ select option{background:#f9fcfa;color:#273e38}
 .line-rail{overflow-y:auto;overflow-x:hidden;scrollbar-width:thin}
 .line-rail::-webkit-scrollbar{display:block;width:8px}
 @media(max-width:900px){.regex-tool{max-height:none;overflow:visible;padding-right:0}.regex-tool .regex-editor-grid{grid-template-columns:1fr}.regex-tool .regex-editor-grid>label:first-child textarea{max-height:42vh;min-height:180px}}
+@media(min-width:1161px){.workspace:has(.regex-tool){grid-template-columns:minmax(285px,330px) minmax(620px,1.75fr) minmax(300px,360px)}}
+@media(max-width:1160px) and (min-width:901px){.workspace:has(.regex-tool){grid-template-columns:minmax(230px,260px) minmax(520px,1fr) minmax(300px,360px)}}
+.regex-tool .regex-preview-grid{display:none}
+.regex-canvas{display:flex;flex:1;min-height:0;flex-direction:column;gap:13px;animation:fadeContent .3s var(--ease)}
+.regex-canvas-heading{display:flex;align-items:center;gap:12px;padding-bottom:15px;border-bottom:1px solid rgba(255,255,255,.7)}
+.regex-canvas-heading h2{margin:0;font-size:25px;font-weight:300}
+.regex-canvas-count{margin-left:auto;color:var(--accent);font:10px ui-monospace,monospace}
+.regex-canvas>.muted{margin:0}
+.regex-canvas-body{flex:1;min-height:320px;overflow:auto;padding:28px 32px;border:1px solid rgba(255,255,255,.94);border-radius:21px;background:var(--glass-strong);box-shadow:inset 0 0 38px var(--soft);font:15px/1.9 'Noto Sans SC',sans-serif;color:var(--ink);white-space:normal;overflow-wrap:anywhere}
+.regex-canvas-body h1,.regex-canvas-body h2,.regex-canvas-body h3,.regex-canvas-body h4{font-weight:500;line-height:1.5;margin:.55em 0;color:var(--ink)}
+.regex-canvas-body strong{font-weight:700;color:var(--accent)}
+.regex-canvas-body em{color:var(--accent-2,#9a6b7c)}
+.regex-canvas-source{max-height:170px;overflow:auto;margin:0;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--soft);color:var(--muted);font:11px/1.65 'Noto Sans SC',sans-serif;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:900px){.regex-canvas{min-height:520px}.regex-canvas-body{min-height:260px;padding:20px}.regex-canvas-heading h2{font-size:20px}}
