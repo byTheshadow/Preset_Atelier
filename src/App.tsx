@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ChangeEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { ArrowDown, ArrowUp, Check, ChevronDown, CloudRain, Command, FileDown, FileUp, Grip, Plus, Search, ShieldCheck, Snowflake, Sun, Trash2, WandSparkles, X } from 'lucide-react';
 import { DndContext, MeasuringStrategy, PointerSensor, closestCenter, pointerWithin, useSensor, useSensors, type CollisionDetection, type DragEndEvent, type DragMoveEvent, type DragOverEvent } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
@@ -153,6 +153,88 @@ function parameterLocation(preset: Preset, aliases: string[]) {
   return { scope: 'root', key: aliases.find(alias => alias in preset) ?? aliases[0] };
 }
 
+type SearchResult = { identifier: string; name: string; field: 'name' | 'content'; index: number; length: number; count: number; excerpt: string };
+type PreviewContext = { char: string; user: string; persona: string; world: string; chat: string };
+type MacroSuggestion = { name: string; description: string };
+
+const MACRO_CATALOG: MacroSuggestion[] = [
+  { name: 'char', description: '当前角色名' }, { name: 'user', description: '当前用户名' },
+  { name: 'persona', description: '用户人设' }, { name: 'description', description: '角色描述' },
+  { name: 'scenario', description: '场景设定' }, { name: 'world', description: '世界书模拟内容' },
+  { name: 'chat', description: '聊天记录模拟内容' }, { name: 'lastMessage', description: '最近一条消息' },
+  { name: 'system', description: '系统消息上下文' },
+];
+const KNOWN_MACROS = new Set(MACRO_CATALOG.map(item => item.name));
+
+function escapeRegExp(value: string) { return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+
+function compileSearch(query: string, regex: boolean, caseSensitive: boolean) {
+  if (!query) return null;
+  try { return new RegExp(regex ? query : escapeRegExp(query), `${caseSensitive ? '' : 'i'}g`); }
+  catch { return null; }
+}
+
+function collectMatches(value: string, pattern: RegExp) {
+  const matches: { index: number; length: number }[] = [];
+  const matcher = new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`);
+  let match: RegExpExecArray | null;
+  while ((match = matcher.exec(value))) {
+    matches.push({ index: match.index, length: match[0].length });
+    if (match[0] === '') matcher.lastIndex += 1;
+  }
+  return matches;
+}
+
+function makeSearchResults(prompts: Prompt[], query: string, regex: boolean, caseSensitive: boolean): SearchResult[] {
+  const pattern = compileSearch(query, regex, caseSensitive);
+  if (!pattern) return [];
+  return prompts.flatMap(prompt => (['name', 'content'] as const).flatMap(field => {
+    const value = String(prompt[field] ?? '');
+    const matches = collectMatches(value, pattern);
+    return matches.map(match => ({
+      identifier: prompt.identifier, name: prompt.name, field, index: match.index, length: Math.max(1, match.length), count: matches.length,
+      excerpt: value.slice(Math.max(0, match.index - 18), Math.min(value.length, match.index + Math.max(30, query.length + 18))).replace(/\n/g, ' ↵ '),
+    }));
+  }));
+}
+
+function expandMacros(source: string, context: PreviewContext) {
+  const values: Record<string, string> = {
+    char: context.char, user: context.user, persona: context.persona, description: context.persona,
+    scenario: context.world, world: context.world, chat: context.chat, chatHistory: context.chat,
+    lastMessage: context.chat, system: '系统上下文（模拟）',
+  };
+  return source.replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (_, rawName: string) => {
+    const name = rawName.trim();
+    return name in values && values[name] ? values[name] : `〔未解析宏：${name}〕`;
+  });
+}
+
+function markerPreview(prompt: Prompt, context: PreviewContext) {
+  if (!prompt.marker) return expandMacros(prompt.content ?? '', context) || '〔空条目〕';
+  const label = `${prompt.identifier} ${prompt.name}`.toLowerCase();
+  if (label.includes('world') || label.includes('世界')) return context.world || '〔世界书模拟为空〕';
+  if (label.includes('chat') || label.includes('history') || label.includes('聊天') || label.includes('记录')) return context.chat || '〔聊天记录模拟为空〕';
+  if (label.includes('description') || label.includes('描述')) return context.persona || '〔角色描述模拟为空〕';
+  if (label.includes('scenario') || label.includes('场景')) return context.world || '〔场景模拟为空〕';
+  return `〔酒馆注入位：${prompt.name}〕`;
+}
+
+function variableRows(prompts: Prompt[]) {
+  const rows = new Map<string, { name: string; count: number; known: boolean; sources: string[] }>();
+  for (const prompt of prompts) {
+    const tokens = prompt.content?.matchAll(/\{\{\s*([^{}]+?)\s*\}\}/g) ?? [];
+    for (const match of tokens) {
+      const name = match[1].trim();
+      const row = rows.get(name) ?? { name, count: 0, known: KNOWN_MACROS.has(name), sources: [] };
+      row.count += 1;
+      if (!row.sources.includes(prompt.name)) row.sources.push(prompt.name);
+      rows.set(name, row);
+    }
+  }
+  return [...rows.values()].sort((a, b) => Number(a.known) - Number(b.known) || a.name.localeCompare(b.name));
+}
+
 function SortablePromptRow({ id, index, name, role, contentLength, marker, enabled, active, isOver, dropPosition, onSelect, onToggle }: {
   id: string; index: number; name: string; role: string; contentLength: number; marker: boolean; enabled: boolean; active: boolean; isOver: boolean; dropPosition: 'before' | 'after' | null; onSelect: () => void; onToggle: () => void;
 }) {
@@ -177,6 +259,13 @@ export default function App() {
   });
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState('统计');
+  const [searchRegex, setSearchRegex] = useState(false);
+  const [searchCaseSensitive, setSearchCaseSensitive] = useState(false);
+  const [replaceText, setReplaceText] = useState('');
+  const [macroOpen, setMacroOpen] = useState(false);
+  const [macroFilter, setMacroFilter] = useState('');
+  const [macroIndex, setMacroIndex] = useState(0);
+  const [previewContext, setPreviewContext] = useState<PreviewContext>({ char: '角色', user: '用户', persona: '暂无用户人设', world: '这里是世界书条目模拟内容。', chat: '这里是聊天记录模拟内容。' });
   const [toast, setToast] = useState('');
   const [fileName, setFileName] = useState('我的日常预设');
   const [library, setLibrary] = useState<PresetRecord[]>(() => {
@@ -204,7 +293,12 @@ export default function App() {
     const byId = new Map(preset.prompts.map(p => [p.identifier, p]));
     return (group?.order ?? []).map(o => ({ order: o, prompt: byId.get(o.identifier) })).filter((x): x is { order: OrderItem; prompt: Prompt } => !!x.prompt);
   }, [preset, group]);
-  const visible = ordered.filter(x => `${x.prompt.name} ${x.prompt.content ?? ''}`.toLowerCase().includes(query.toLowerCase()));
+  const searchPattern = useMemo(() => compileSearch(query, searchRegex, searchCaseSensitive), [query, searchRegex, searchCaseSensitive]);
+  const visible = ordered.filter(x => { const value = `${x.prompt.name}\n${x.prompt.content ?? ''}`; if (!query) return true; if (!searchPattern) return value.toLowerCase().includes(query.toLowerCase()); searchPattern.lastIndex = 0; return searchPattern.test(value); });
+  const searchResults = useMemo(() => makeSearchResults(preset.prompts, query, searchRegex, searchCaseSensitive), [preset.prompts, query, searchRegex, searchCaseSensitive]);
+  const variables = useMemo(() => variableRows(preset.prompts), [preset.prompts]);
+  const previewMessages = useMemo(() => ordered.filter(x => x.order.enabled).map(({ prompt: item, order }) => ({ prompt: item, order, content: markerPreview(item, previewContext) })), [ordered, previewContext]);
+  const macroSuggestions = useMemo(() => MACRO_CATALOG.filter(item => !macroFilter || item.name.toLowerCase().includes(macroFilter.toLowerCase())), [macroFilter]);
   const enabledCount = ordered.filter(x => x.order.enabled).length;
   const wordCount = (prompt?.content ?? '').trim().split(/\s+/).filter(Boolean).length;
 
@@ -229,6 +323,48 @@ export default function App() {
     window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey);
   }, []);
   const notify = (message: string) => { setToast(message); window.setTimeout(() => setToast(''), 2200); };
+  const handleEditorChange = (event: ChangeEvent<HTMLTextAreaElement>) => {
+    const value = event.currentTarget.value;
+    changePrompt({ content: value });
+    const fragment = value.slice(0, event.currentTarget.selectionStart);
+    const match = /\{\{([a-zA-Z0-9_.-]*)$/.exec(fragment);
+    if (match) { setMacroFilter(match[1]); setMacroIndex(0); setMacroOpen(true); } else setMacroOpen(false);
+  };
+  const handleEditorKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
+    if (!macroOpen || !macroSuggestions.length) return;
+    if (event.key === 'Escape') { event.preventDefault(); setMacroOpen(false); return; }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); const delta = event.key === 'ArrowDown' ? 1 : -1; setMacroIndex(index => (index + delta + macroSuggestions.length) % macroSuggestions.length); return; }
+    if (event.key === 'Enter' || event.key === 'Tab') { event.preventDefault(); insertMacro(macroSuggestions[macroIndex].name); }
+  };
+  const insertMacro = (name: string) => {
+    const area = textareaRef.current;
+    if (!area || !prompt) return;
+    const value = prompt.content ?? '';
+    const cursor = area.selectionStart;
+    const before = value.slice(0, cursor);
+    const match = /\{\{[a-zA-Z0-9_.-]*$/.exec(before);
+    const start = match ? match.index : cursor;
+    const next = `${value.slice(0, start)}{{${name}}}${value.slice(cursor)}`;
+    changePrompt({ content: next });
+    setMacroOpen(false);
+    requestAnimationFrame(() => { area.focus(); const position = start + name.length + 4; area.setSelectionRange(position, position); });
+  };
+  const focusSearchResult = (result: SearchResult) => {
+    const index = preset.prompts.findIndex(item => item.identifier === result.identifier);
+    if (index < 0) return;
+    setSelected(index);
+    if (result.field === 'content') requestAnimationFrame(() => { textareaRef.current?.focus(); textareaRef.current?.setSelectionRange(result.index, result.index + result.length); });
+  };
+  const replaceAllMatches = () => {
+    if (!query) { notify('先输入要查找的内容'); return; }
+    const pattern = compileSearch(query, searchRegex, searchCaseSensitive);
+    if (!pattern) { notify('正则表达式无效'); return; }
+    const total = searchResults.length;
+    if (!total) { notify('没有可替换的结果'); return; }
+    setPreset(current => ({ ...current, prompts: current.prompts.map(item => ({ ...item, name: item.name.replace(pattern, replaceText), content: item.content?.replace(pattern, replaceText) })) }));
+    notify(`已批量替换 ${total} 处`);
+  };
+  const updatePreviewContext = (key: keyof PreviewContext, value: string) => setPreviewContext(current => ({ ...current, [key]: value }));
   const changeTheme = (nextTheme: string) => {
     if (nextTheme === theme) return;
     document.documentElement.classList.add('theme-changing');
@@ -380,16 +516,18 @@ export default function App() {
           <div className="editor-heading"><div className="title-edit"><input aria-label="条目名称" value={prompt.name} onChange={e => changePrompt({ name: e.target.value })}/><span className="role-chip">{ROLE_NAMES[prompt.role ?? 'system'] ?? prompt.role}</span></div><div className="editor-actions"><button className="icon-button" title="上移" onClick={() => move(prompt.identifier, -1)}><ArrowUp size={16}/></button><button className="icon-button" title="下移" onClick={() => move(prompt.identifier, 1)}><ArrowDown size={16}/></button><CustomSelect className="role-picker" ariaLabel="消息角色" value={prompt.role ?? 'system'} options={[{ value: 'system', label: 'System' }, { value: 'user', label: 'User' }, { value: 'assistant', label: 'Assistant' }]} onChange={role => changePrompt({ role })}/></div></div>
           {prompt.marker && <div className="marker-note"><span>◇</span> 这是酒馆内置注入位，正文由角色卡、世界书或聊天记录提供。</div>}
           <div className="editor-tools"><span>正文模式</span><button className={`mode-toggle ${!renderMarkdown?'active':''}`} onClick={()=>setRenderMarkdown(v=>!v)}>{renderMarkdown?'渲染预览':'纯文本编辑'}</button><button className={highlightSyntax?'mode-toggle active':'mode-toggle'} onClick={()=>setHighlightSyntax(v=>!v)}>语法高亮 {highlightSyntax?'开':'关'}</button></div>
-          {renderMarkdown ? <article className="markdown-preview">{renderContent(prompt.content ?? '',true,highlightSyntax)}</article> : <div className={`textarea-wrap ${highlightSyntax?'syntax-enabled':''}`}><pre ref={syntaxLayerRef} className="syntax-layer" aria-hidden="true">{renderContent(prompt.content ?? '',false,highlightSyntax)}<span> </span></pre><div ref={lineRailRef} className="line-rail">{Array.from({length:Math.max(1,(prompt.content ?? '').split('\n').length)},(_,i)=><span key={i}>{String(i+1).padStart(2,'0')}</span>)}</div><textarea ref={textareaRef} spellCheck={false} value={prompt.content ?? ''} onScroll={e=>{if(syntaxLayerRef.current)syntaxLayerRef.current.scrollTop=e.currentTarget.scrollTop;if(lineRailRef.current)lineRailRef.current.scrollTop=e.currentTarget.scrollTop}} onChange={e => changePrompt({ content: e.target.value })} placeholder="在这里编写提示词…" aria-label="提示词正文"/></div>}
+          {renderMarkdown ? <article className="markdown-preview">{renderContent(prompt.content ?? '',true,highlightSyntax)}</article> : <div className={`textarea-wrap ${highlightSyntax?'syntax-enabled':''}`}><pre ref={syntaxLayerRef} className="syntax-layer" aria-hidden="true">{renderContent(prompt.content ?? '',false,highlightSyntax)}<span> </span></pre><div ref={lineRailRef} className="line-rail">{Array.from({length:Math.max(1,(prompt.content ?? '').split('\n').length)},(_,i)=><span key={i}>{String(i+1).padStart(2,'0')}</span>)}</div><textarea ref={textareaRef} spellCheck={false} value={prompt.content ?? ''} onScroll={e=>{if(syntaxLayerRef.current)syntaxLayerRef.current.scrollTop=e.currentTarget.scrollTop;if(lineRailRef.current)lineRailRef.current.scrollTop=e.currentTarget.scrollTop}} onKeyDown={handleEditorKeyDown} onChange={handleEditorChange} placeholder="在这里编写提示词…" aria-label="提示词正文"/>{macroOpen && macroSuggestions.length > 0 && <div className="macro-menu" role="listbox" aria-label="宏补全">{macroSuggestions.map((item,index)=><button type="button" key={item.name} className={index===macroIndex?'selected':''} onMouseDown={event=>event.preventDefault()} onClick={()=>insertMacro(item.name)}><span>{`{{${item.name}}}`}</span><small>{item.description}</small></button>)}</div>}</div>}
           <footer className="editor-footer"><span><i className="save-dot"/> 自动保存在此浏览器</span><span>{wordCount} 词 <i>·</i> {prompt.content?.length ?? 0} 字符</span><span>Ctrl + Enter 在下方新建</span></footer>
         </> : <div className="empty-editor">从左侧选择一条提示词</div>}
       </section>
       <aside className="panel tools-panel">
         <details className="generation-settings preset-settings" open><summary>预设参数 <span>作用于整个预设</span></summary><p className="settings-hint">这些字段属于当前 Chat Completion preset，不属于某一条提示词。</p><div className="parameter-grid">{PARAMS.map(param=>{const location=parameterLocation(preset,param.keys);const current=location.scope==='oai_settings'?(preset.oai_settings as Record<string,unknown>)[location.key]:preset[location.key];return <label key={param.label}>{param.label}<input type="number" step={param.step} value={Number(current ?? param.fallback)} onChange={e=>changeParameter(param, Number(e.target.value))}/></label>})}</div></details>
-        <div className="tabs">{['统计','检查','预览'].map(t => <button key={t} className={tab===t?'selected':''} onClick={()=>setTab(t)}>{t}</button>)}</div>
+        <div className="tabs">{['统计','检查','搜索','变量','预览'].map(t => <button key={t} className={tab===t?'selected':''} onClick={()=>setTab(t)}>{t}</button>)}</div>
         {tab === '统计' && <div className="tool-content"><span className="eyebrow">WORKSPACE SNAPSHOT</span><div className="big-stat">{enabledCount}<small> / {ordered.length}</small></div><p className="muted">已启用条目</p><div className="stat-divider"/><div className="stat-line"><span>提示词总量</span><b>{preset.prompts.length}</b></div><div className="stat-line"><span>可编辑正文</span><b>{preset.prompts.filter(p=>!p.marker).length}</b></div><div className="stat-line"><span>预设参数字段</span><b>{Object.keys(preset).length - 2}</b></div><div className="tip-card"><span>✦</span><p>导入后未修改的字段会在导出时完整保留。</p></div></div>}
         {tab === '检查' && <div className="tool-content"><span className="eyebrow">PRESET DIAGNOSTICS</span><h3>{diagnostics.length ? '需要留意' : '预设结构正常'}</h3><p className="muted">检查条目 ID 和顺序引用</p>{diagnostics.length ? diagnostics.map(x=><div className="diag-item" key={x}>{x}</div>) : <div className="check-card"><Check size={17}/> prompts 与 prompt_order 可解析</div>}<div className="tip-card"><span>i</span><p>未知顶层字段与条目字段会随原文件一同导出。</p></div></div>}
-        {tab === '预览' && <div className="tool-content"><span className="eyebrow">ORDER PREVIEW</span><h3>发送顺序</h3><p className="muted">预览仅展示启用状态与正文</p>{ordered.filter(x=>x.order.enabled).map(({prompt:item},i)=><div className="preview-item" key={item.identifier}><span>{String(i+1).padStart(2,'0')}</span><div><b>{item.name}</b><small>{(item.content || (item.marker ? '由酒馆动态注入' : '空条目')).slice(0,90)}</small></div></div>)}</div>}
+        {tab === '搜索' && <div className="tool-content search-tool"><span className="eyebrow">GLOBAL SEARCH</span><h3>查找与替换</h3><label className="tool-input-label">查找<input value={query} onChange={e=>setQuery(e.target.value)} placeholder="名称、正文或正则表达式"/></label><label className="tool-input-label">替换为<input value={replaceText} onChange={e=>setReplaceText(e.target.value)} placeholder="留空表示删除匹配内容"/></label><div className="search-options"><button type="button" className={`mode-toggle ${searchRegex?'active':''}`} onClick={()=>setSearchRegex(value=>!value)}>正则</button><button type="button" className={`mode-toggle ${searchCaseSensitive?'active':''}`} onClick={()=>setSearchCaseSensitive(value=>!value)}>区分大小写</button></div><p className={`muted ${searchRegex && query && !searchPattern ? 'search-error' : ''}`}>{searchRegex && query && !searchPattern ? '正则表达式无效，请检查语法。' : query ? `找到 ${searchResults.length} 处匹配，可点击结果定位到条目。` : '搜索会同时检查条目名称与正文。'}</p><button type="button" className="button primary replace-button" disabled={!query || !searchResults.length} onClick={replaceAllMatches}>批量替换 {searchResults.length ? `(${searchResults.length})` : ''}</button><div className="search-results">{searchResults.slice(0,80).map((result,index)=><button type="button" className="search-result" key={`${result.identifier}-${result.field}-${result.index}-${index}`} onClick={()=>focusSearchResult(result)}><span>{String(index+1).padStart(2,'0')}</span><div><b>{result.name} · {result.field === 'name' ? '名称' : '正文'}</b><small>{result.excerpt}</small></div></button>)}{searchResults.length > 80 && <small className="muted">仅展示前 80 个结果。</small>}{query && !searchResults.length && searchPattern && <div className="empty-list">没有找到匹配内容</div>}</div></div>}
+        {tab === '变量' && <div className="tool-content variable-tool"><span className="eyebrow">MACRO INSPECTOR</span><h3>宏与变量</h3><p className="muted">扫描全部条目中的 <code>{`{{...}}`}</code>，未知名称会优先列出。</p>{variables.length ? <div className="variable-list">{variables.map(row=><button type="button" className={`variable-row ${row.known?'known':''}`} key={row.name} onClick={()=>{const index=preset.prompts.findIndex(item=>item.name===row.sources[0]);if(index>=0)setSelected(index);}}><span className="variable-kind">{row.known?'宏':'未知'}</span><div><b>{`{{${row.name}}}`}</b><small>{row.count} 次 · {row.sources.join('、')}</small></div></button>)}</div> : <div className="empty-list">暂未发现宏或变量</div>}</div>}
+        {tab === '预览' && <div className="tool-content preview-tool"><span className="eyebrow">ASSEMBLED PROMPT</span><h3>角色消息拼装</h3><p className="muted">以下内容是本地模拟：会展开宏，并把世界书、聊天记录注入位替换为测试文本。</p><div className="preview-context"><label>char<input value={previewContext.char} onChange={e=>updatePreviewContext('char',e.target.value)}/></label><label>user<input value={previewContext.user} onChange={e=>updatePreviewContext('user',e.target.value)}/></label><label>persona<input value={previewContext.persona} onChange={e=>updatePreviewContext('persona',e.target.value)}/></label><label>世界书模拟<textarea value={previewContext.world} onChange={e=>updatePreviewContext('world',e.target.value)} rows={2}/></label><label>聊天记录模拟<textarea value={previewContext.chat} onChange={e=>updatePreviewContext('chat',e.target.value)} rows={2}/></label></div><div className="preview-messages">{previewMessages.map(({prompt:item,content},i)=><article className="preview-message" key={item.identifier}><div className="preview-message-head"><span>{String(i+1).padStart(2,'0')}</span><b>{ROLE_NAMES[item.role ?? 'system'] ?? item.role ?? 'SYSTEM'}</b><small>{item.name}</small></div><pre>{content}</pre></article>)}{!previewMessages.length && <div className="empty-list">没有启用的条目</div>}</div></div>}
       </aside>
     </main>
     {toast && <div className="toast"><Check size={15}/>{toast}</div>}
