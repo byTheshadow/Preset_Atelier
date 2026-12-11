@@ -137,19 +137,14 @@ select option{background:#f9fcfa;color:#273e38}
 .settings-hint{margin:0 0 12px;font-size:10px;line-height:1.6;color:var(--muted)}
 .app-shell:not(.ambience-clear) .atmosphere{opacity:.9}
 .rain-field,.snow-field{position:absolute;inset:0}
-.rain-field i{position:absolute;left:calc((var(--particle) * 17.3%) - 8%);top:-12%;width:2px;height:68px;background:linear-gradient(to bottom,transparent,var(--accent-bright));opacity:.55;transform:rotate(14deg);filter:drop-shadow(0 0 4px var(--accent-bright));animation:rainFall calc(1.2s + var(--particle) * .07s) linear infinite;animation-delay:calc(var(--particle) * -.13s)}
-.snow-field i{position:absolute;left:calc((var(--particle) * 13.7%) - 6%);top:-8%;width:7px;height:7px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff 0 28%,var(--accent-bright) 60%,transparent 100%);box-shadow:0 0 10px 2px var(--accent-bright);opacity:.85;filter:drop-shadow(0 0 3px #fff);animation:snowDrift calc(5s + var(--particle) * .21s) linear infinite;animation-delay:calc(var(--particle) * -.4s)}
-.candle-glow{position:absolute;left:38px;bottom:34px;width:180px;height:180px;border-radius:50%;background:radial-gradient(circle,var(--accent-bright),transparent 66%);opacity:.18;filter:blur(7px);animation:candleBreath 2.4s ease-in-out infinite alternate}
-.candle-flame{position:absolute;left:86px;bottom:55px;width:12px;height:28px;border-radius:70% 30% 65% 35%;background:linear-gradient(#fff4bb,var(--accent-bright) 58%,var(--accent));box-shadow:0 0 22px 8px var(--glow);transform:rotate(8deg);animation:flameDance .8s ease-in-out infinite alternate}
-.candle-wick{position:absolute;left:91px;bottom:48px;width:3px;height:12px;border-radius:3px;background:var(--ink);opacity:.6}
+.rain-field i{position:absolute;left:var(--rain-left);top:var(--rain-top);width:var(--rain-width);height:var(--rain-length);background:linear-gradient(to bottom,transparent,var(--accent-bright));opacity:var(--rain-opacity);transform:rotate(var(--rain-angle));filter:drop-shadow(0 0 4px var(--accent-bright));animation:rainFall var(--rain-duration) linear infinite;animation-delay:var(--rain-delay)}
+.snow-field i{position:absolute;left:calc((var(--particle) * 13.7%) - 6%);top:-8%;width:7px;height:7px;border-radius:50%;background:#fff;box-shadow:0 0 10px 2px rgba(255,255,255,.92);opacity:.88;filter:drop-shadow(0 0 3px #fff);animation:snowDrift calc(5s + var(--particle) * .21s) linear infinite;animation-delay:calc(var(--particle) * -.4s)}
 ::view-transition-old(root),::view-transition-new(root){animation-duration:.85s;animation-timing-function:var(--ease)}
 @keyframes motifFloat{to{transform:translate3d(-7px,8px,0) rotate(3deg) scale(1.015)}}
-@keyframes rainFall{to{transform:translate3d(-34vw,118vh,0) rotate(14deg)}}
+@keyframes rainFall{to{transform:translate3d(var(--rain-drift),118vh,0) rotate(var(--rain-end-angle))}}
 @keyframes snowDrift{to{transform:translate3d(15vw,116vh,0)}}
-@keyframes candleBreath{to{transform:scale(1.15);opacity:.26}}
-@keyframes flameDance{to{transform:rotate(-7deg) scaleY(1.1) translateY(-2px)}}
-@media(max-width:900px){.ambience-switch{display:none}.candle-glow{left:-30px;bottom:20px;transform:scale(.75)}}
-@media(prefers-reduced-motion:reduce){.rain-field i,.snow-field i,.candle-glow,.candle-flame,.berry-decoration img{animation:none!important}}
+@media(max-width:900px){.ambience-switch{display:none}}
+@media(prefers-reduced-motion:reduce){.rain-field i,.snow-field i,.berry-decoration img{animation:none!important}}
 
 /* The tool rail must remain reachable on the compact desktop viewport used by the
    deployed editor. Keep the three columns alive below 1160px and let the rail

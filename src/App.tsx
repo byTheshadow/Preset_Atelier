@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { ArrowDown, ArrowUp, Check, ChevronDown, CloudRain, Command, FileDown, FileUp, Flame, Grip, Plus, Search, ShieldCheck, Snowflake, Sun, Trash2, WandSparkles, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, ChevronDown, CloudRain, Command, FileDown, FileUp, Grip, Plus, Search, ShieldCheck, Snowflake, Sun, Trash2, WandSparkles, X } from 'lucide-react';
 import { DndContext, MeasuringStrategy, PointerSensor, closestCenter, pointerWithin, useSensor, useSensors, type CollisionDetection, type DragEndEvent, type DragMoveEvent, type DragOverEvent } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
@@ -11,9 +11,23 @@ const THEMES = [
   { id: 'grape', label: '绿葡萄', emoji: '❉', motif: '绿葡萄切片' },
 ];
 const MOTIF_SRC: Record<string, string> = { island: 'xray-berry.svg', citrus: 'xray-citrus.svg', violet: 'xray-jellyfish.svg', berry: 'xray-flower.svg', grape: 'xray-grape.svg' };
-type Ambience = 'clear' | 'rain' | 'snow' | 'candle';
+type Ambience = 'clear' | 'rain' | 'snow';
 const AMBIENCE_OPTIONS: { id: Ambience; label: string }[] = [
-  { id: 'clear', label: '清风' }, { id: 'rain', label: '下雨' }, { id: 'snow', label: '下雪' }, { id: 'candle', label: '烛火' },
+  { id: 'clear', label: '清风' }, { id: 'rain', label: '下雨' }, { id: 'snow', label: '下雪' },
+];
+const RAIN_PARTICLES = [
+  { left: '4%', top: '-18%', length: '62px', width: '1px', angle: '13deg', endAngle: '13deg', drift: '-28vw', opacity: .38, duration: '1.05s', delay: '-.18s' },
+  { left: '11%', top: '-6%', length: '84px', width: '2px', angle: '19deg', endAngle: '16deg', drift: '-39vw', opacity: .52, duration: '1.42s', delay: '-.82s' },
+  { left: '18%', top: '-24%', length: '48px', width: '1px', angle: '9deg', endAngle: '12deg', drift: '-21vw', opacity: .34, duration: '.92s', delay: '-.41s' },
+  { left: '26%', top: '-12%', length: '74px', width: '2px', angle: '16deg', endAngle: '14deg', drift: '-34vw', opacity: .45, duration: '1.26s', delay: '-1.08s' },
+  { left: '33%', top: '-4%', length: '56px', width: '1px', angle: '22deg', endAngle: '18deg', drift: '-44vw', opacity: .31, duration: '1.18s', delay: '-.63s' },
+  { left: '41%', top: '-20%', length: '92px', width: '2px', angle: '12deg', endAngle: '10deg', drift: '-26vw', opacity: .56, duration: '1.58s', delay: '-1.34s' },
+  { left: '49%', top: '-8%', length: '66px', width: '1px', angle: '18deg', endAngle: '15deg', drift: '-37vw', opacity: .42, duration: '1.12s', delay: '-.27s' },
+  { left: '57%', top: '-28%', length: '44px', width: '1px', angle: '7deg', endAngle: '10deg', drift: '-18vw', opacity: .3, duration: '.86s', delay: '-.55s' },
+  { left: '64%', top: '-15%', length: '78px', width: '2px', angle: '15deg', endAngle: '13deg', drift: '-31vw', opacity: .5, duration: '1.35s', delay: '-1.16s' },
+  { left: '72%', top: '-2%', length: '58px', width: '1px', angle: '24deg', endAngle: '19deg', drift: '-47vw', opacity: .35, duration: '1.02s', delay: '-.74s' },
+  { left: '80%', top: '-22%', length: '88px', width: '2px', angle: '11deg', endAngle: '9deg', drift: '-24vw', opacity: .54, duration: '1.5s', delay: '-.36s' },
+  { left: '89%', top: '-9%', length: '52px', width: '1px', angle: '20deg', endAngle: '16deg', drift: '-41vw', opacity: .33, duration: '1.1s', delay: '-1.02s' },
 ];
 const pointerFirstCollision: CollisionDetection = args => {
   const pointerHits = pointerWithin(args).filter(hit => hit.id !== args.active.id);
@@ -157,7 +171,10 @@ export default function App() {
   });
   const [selected, setSelected] = useState(0);
   const [theme, setTheme] = useState(() => localStorage.getItem('atelier-theme') || 'island');
-  const [ambience, setAmbience] = useState<Ambience>(() => (localStorage.getItem('atelier-ambience') as Ambience) || 'clear');
+  const [ambience, setAmbience] = useState<Ambience>(() => {
+    const stored = localStorage.getItem('atelier-ambience');
+    return stored === 'rain' || stored === 'snow' ? stored : 'clear';
+  });
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState('统计');
   const [toast, setToast] = useState('');
@@ -322,13 +339,12 @@ export default function App() {
     return issues;
   }, [preset, group]);
 
-  const particles = Array.from({ length: ambience === 'snow' ? 26 : 20 }, (_, index) => index);
+  const snowParticles = Array.from({ length: 26 }, (_, index) => index);
   return <div className={`app-shell ambience-${ambience}`} style={{ '--motif-art': `url("${import.meta.env.BASE_URL}${MOTIF_SRC[theme] ?? MOTIF_SRC.island}")` } as CSSProperties}>
     <div className="glow glow-a"/><div className="glow glow-b"/><div className="grain"/>
     <div className="atmosphere" aria-hidden="true">
-      {ambience === 'rain' && <div className="rain-field">{particles.map(index => <i key={index} style={{ '--particle': index } as CSSProperties}/>)}</div>}
-      {ambience === 'snow' && <div className="snow-field">{particles.map(index => <i key={index} style={{ '--particle': index } as CSSProperties}/>)}</div>}
-      {ambience === 'candle' && <div className="candle-glow"><span className="candle-flame"/><span className="candle-wick"/></div>}
+      {ambience === 'rain' && <div className="rain-field">{RAIN_PARTICLES.map((particle, index) => <i key={index} style={{ '--rain-left': particle.left, '--rain-top': particle.top, '--rain-length': particle.length, '--rain-width': particle.width, '--rain-angle': particle.angle, '--rain-end-angle': particle.endAngle, '--rain-drift': particle.drift, '--rain-opacity': particle.opacity, '--rain-duration': particle.duration, '--rain-delay': particle.delay } as CSSProperties}/>)}</div>}
+      {ambience === 'snow' && <div className="snow-field">{snowParticles.map(index => <i key={index} style={{ '--particle': index } as CSSProperties}/>)}</div>}
     </div>
     <header className="topbar">
       <div className="brand"><div className="brand-mark"><WandSparkles size={18}/></div><div><div className="brand-name">PRESET ATELIER <span>✳</span></div><div className="brand-sub">预设工坊 <i>·</i> {fileName}</div></div></div>
@@ -337,7 +353,7 @@ export default function App() {
         <button className="icon-button preset-delete" type="button" aria-label={library.length > 1 ? `删除预设 ${fileName}` : '至少保留一个预设，无法删除'} title={library.length > 1 ? '删除当前预设' : '至少保留一个预设'} disabled={library.length <= 1} onClick={() => setConfirmDelete(true)}><Trash2 size={16}/></button>
         <button className="button subtle" onClick={addPreset}><Plus size={15}/> 新预设</button>
         <div className="theme-switch" aria-label="主题切换">{THEMES.map(t => <button key={t.id} title={`${t.label}主题 · ${t.motif}`} className={theme === t.id ? 'theme-dot selected' : 'theme-dot'} onClick={() => changeTheme(t.id)}>{t.emoji}</button>)}</div>
-        <div className="ambience-switch" aria-label="氛围效果">{AMBIENCE_OPTIONS.map(option => { const Icon = option.id === 'rain' ? CloudRain : option.id === 'snow' ? Snowflake : option.id === 'candle' ? Flame : Sun; return <button key={option.id} type="button" title={option.label} aria-label={option.label} className={ambience === option.id ? 'ambience-dot selected' : 'ambience-dot'} onClick={() => setAmbience(option.id)}><Icon size={15}/></button>; })}</div>
+        <div className="ambience-switch" aria-label="氛围效果">{AMBIENCE_OPTIONS.map(option => { const Icon = option.id === 'rain' ? CloudRain : option.id === 'snow' ? Snowflake : Sun; return <button key={option.id} type="button" title={option.label} aria-label={option.label} className={ambience === option.id ? 'ambience-dot selected' : 'ambience-dot'} onClick={() => setAmbience(option.id)}><Icon size={15}/></button>; })}</div>
         <button className="button subtle" onClick={() => fileRef.current?.click()}><FileUp size={16}/> 导入</button>
         <button className="button primary" onClick={exportFile}><FileDown size={16}/> 导出预设</button>
         <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={e => importFile(e.target.files?.[0])}/>
