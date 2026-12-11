@@ -130,6 +130,9 @@ select option{background:#f9fcfa;color:#273e38}
 .ambience-dot:hover{transform:translateY(-2px);color:var(--accent)}
 .ambience-dot.selected{background:var(--accent);color:#fff;box-shadow:0 7px 17px -8px var(--accent)}
 .atmosphere{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;opacity:0;transition:opacity .7s ease}
+.preset-settings{margin:0 0 14px;background:var(--soft);padding:0 12px;border:1px solid rgba(255,255,255,.55)}
+.preset-settings summary{font-weight:500}
+.settings-hint{margin:0 0 12px;font-size:10px;line-height:1.6;color:var(--muted)}
 .app-shell:not(.ambience-clear) .atmosphere{opacity:1}
 .rain-field,.snow-field{position:absolute;inset:0}
 .rain-field i{position:absolute;left:calc((var(--particle) * 17.3%) - 8%);top:-12%;width:1px;height:54px;background:linear-gradient(to bottom,transparent,var(--accent-bright));opacity:.25;transform:rotate(14deg);animation:rainFall calc(1.2s + var(--particle) * .07s) linear infinite;animation-delay:calc(var(--particle) * -.13s)}

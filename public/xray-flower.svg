@@ -1,20 +1,25 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300" width="300" height="300" preserveAspectRatio="xMidYMid meet">
+  <title>莓红花朵切片</title><desc>六瓣花朵的半透明横切面，带有花心与细微放射脉络。</desc>
   <defs>
-    <radialGradient id="disc" cx="30%" cy="22%" r="86%"><stop stop-color="#fff" stop-opacity=".98"/><stop offset=".44" stop-color="#ffd9e7" stop-opacity=".94"/><stop offset="1" stop-color="#d45188" stop-opacity=".82"/></radialGradient>
-    <radialGradient id="center" cx="32%" cy="28%" r="90%"><stop stop-color="#fffbe8"/><stop offset=".58" stop-color="#ffd47b"/><stop offset="1" stop-color="#e98967"/></radialGradient>
-    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="9"/></filter>
+    <radialGradient id="flower-disc" cx="28%" cy="20%" r="88%"><stop stop-color="#fff"/><stop offset=".44" stop-color="#ffd8e8"/><stop offset="1" stop-color="#c84278"/></radialGradient>
+    <radialGradient id="flower-core" cx="30%" cy="24%" r="90%"><stop stop-color="#fffde8"/><stop offset=".55" stop-color="#ffd16e"/><stop offset="1" stop-color="#e88362"/></radialGradient>
+    <filter id="flower-glow" x="-25%" y="-25%" width="150%" height="150%"><feGaussianBlur stdDeviation="9"/></filter>
   </defs>
-  <circle cx="150" cy="150" r="119" fill="#e85191" opacity=".17" filter="url(#glow)"/>
-  <circle cx="150" cy="150" r="112" fill="#f6a5c6" fill-opacity=".24" stroke="#fff" stroke-opacity=".76" stroke-width="3"/>
-  <g fill="url(#disc)" stroke="#bd4c7e" stroke-opacity=".38" stroke-width="1.8">
-    <path d="M150 42C177 48 188 72 174 105C168 119 159 127 150 130C141 127 132 119 126 105C112 72 123 48 150 42Z"/>
-    <path d="M150 42C177 48 188 72 174 105C168 119 159 127 150 130C141 127 132 119 126 105C112 72 123 48 150 42Z" transform="rotate(60 150 150)"/>
-    <path d="M150 42C177 48 188 72 174 105C168 119 159 127 150 130C141 127 132 119 126 105C112 72 123 48 150 42Z" transform="rotate(120 150 150)"/>
-    <path d="M150 42C177 48 188 72 174 105C168 119 159 127 150 130C141 127 132 119 126 105C112 72 123 48 150 42Z" transform="rotate(180 150 150)"/>
-    <path d="M150 42C177 48 188 72 174 105C168 119 159 127 150 130C141 127 132 119 126 105C112 72 123 48 150 42Z" transform="rotate(240 150 150)"/>
-    <path d="M150 42C177 48 188 72 174 105C168 119 159 127 150 130C141 127 132 119 126 105C112 72 123 48 150 42Z" transform="rotate(300 150 150)"/>
+  <g id="flower-composition">
+    <circle id="flower-aura" cx="150" cy="150" r="116" fill="#ed6098" opacity=".2" filter="url(#flower-glow)"/>
+    <circle id="flower-rind" cx="150" cy="150" r="109" fill="#f49bbd" fill-opacity=".22" stroke="#fff" stroke-opacity=".76" stroke-width="3"/>
+    <g id="flower-petals" fill="url(#flower-disc)" stroke="#b43d70" stroke-opacity=".46" stroke-width="1.7">
+      <path d="M150 43C172 48 182 70 173 98C168 114 158 125 150 130C142 125 132 114 127 98C118 70 128 48 150 43Z"/>
+      <use href="#flower-petal" transform="rotate(60 150 150)"/>
+      <use href="#flower-petal" transform="rotate(120 150 150)"/>
+      <use href="#flower-petal" transform="rotate(180 150 150)"/>
+      <use href="#flower-petal" transform="rotate(240 150 150)"/>
+      <use href="#flower-petal" transform="rotate(300 150 150)"/>
+    </g>
+    <path id="flower-petal" d="M150 43C172 48 182 70 173 98C168 114 158 125 150 130C142 125 132 114 127 98C118 70 128 48 150 43Z" fill="url(#flower-disc)" stroke="#b43d70" stroke-opacity=".46" stroke-width="1.7"/>
+    <g id="flower-veins" fill="none" stroke="#fff" stroke-opacity=".38" stroke-width="1.5"><path d="M150 61V128"/><path d="M150 72L139 112"/><path d="M150 72L161 112"/><path d="M150 84L136 118"/><path d="M150 84L164 118"/></g>
+    <circle id="flower-core" cx="150" cy="150" r="31" fill="url(#flower-core)" stroke="#fff" stroke-opacity=".9" stroke-width="3"/>
+    <g id="flower-pollen" fill="#fff" opacity=".75"><circle cx="140" cy="141" r="3"/><circle cx="157" cy="138" r="2.4"/><circle cx="164" cy="151" r="2.5"/><circle cx="149" cy="162" r="2.2"/><circle cx="136" cy="153" r="2"/></g>
+    <circle cx="150" cy="150" r="103" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width="2"/>
   </g>
-  <circle cx="150" cy="150" r="31" fill="url(#center)" stroke="#fff" stroke-opacity=".9" stroke-width="3"/>
-  <g fill="#fff" opacity=".78"><circle cx="140" cy="140" r="3"/><circle cx="157" cy="137" r="2.4"/><circle cx="163" cy="151" r="2.5"/><circle cx="149" cy="161" r="2.2"/><circle cx="136" cy="153" r="2"/></g>
-  <circle cx="150" cy="150" r="105" fill="none" stroke="#fff" stroke-opacity=".58" stroke-width="2"/>
 </svg>
