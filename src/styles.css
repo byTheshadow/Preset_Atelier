@@ -226,3 +226,22 @@ select option{background:#f9fcfa;color:#273e38}
 .macro-menu button span{font:11px ui-monospace,monospace;color:var(--accent)}
 .macro-menu button small{font-size:10px;color:var(--muted)}
 @media(max-width:900px){.tools-panel>.tabs{grid-template-columns:repeat(5,minmax(54px,1fr))}.preview-context{grid-template-columns:1fr}}
+.tools-panel>.tabs{grid-template-columns:repeat(6,minmax(0,1fr))}
+.regex-editor-grid{display:grid;grid-template-columns:1.05fr .95fr;gap:12px;margin:15px 0 12px}
+.regex-editor-grid>label,.regex-editor-grid>div{display:flex;flex-direction:column;gap:9px}
+.regex-editor-grid label{display:flex;flex-direction:column;gap:5px;color:var(--muted);font-size:10px}
+.regex-editor-grid textarea,.regex-editor-grid input{width:100%;box-sizing:border-box}
+.regex-editor-grid textarea{min-height:72px;line-height:1.5;resize:vertical}
+.regex-options{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}
+.regex-options .custom-select{min-width:0}
+.regex-status{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:12px 0;padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:var(--soft);color:var(--accent);font:10px ui-monospace,monospace}
+.regex-status span{color:var(--muted);font:10px 'Noto Sans SC',sans-serif}
+.regex-status.error{border-color:color-mix(in srgb,#bd5a76 55%,var(--line));color:#bd5a76}
+.regex-preview-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.regex-preview-grid section{min-width:0}
+.regex-preview-label{margin-bottom:6px;color:var(--muted);font-size:10px}
+.regex-output,.regex-rendered{min-height:145px;margin:0;box-sizing:border-box;overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--glass-strong);padding:12px;color:var(--ink);font:11px/1.65 'Noto Sans SC',sans-serif;white-space:pre-wrap;overflow-wrap:anywhere}
+.regex-rendered{white-space:normal}
+.regex-rendered strong{font-weight:700;color:var(--accent)}
+.regex-rendered em{color:var(--accent-2,#9a6b7c)}
+@media(max-width:900px){.tools-panel>.tabs{grid-template-columns:repeat(6,minmax(48px,1fr))}.regex-editor-grid,.regex-preview-grid{grid-template-columns:1fr}.regex-options{grid-template-columns:1fr}}

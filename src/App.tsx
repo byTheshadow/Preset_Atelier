@@ -199,6 +199,46 @@ function compileSearch(query: string, regex: boolean, caseSensitive: boolean) {
   catch { return null; }
 }
 
+function parseRegexScript(value: string) {
+  const source = value.trim();
+  if (!source) throw new Error('请输入 Find Regex');
+  if (source.startsWith('/')) {
+    let closingSlash = -1;
+    for (let index = source.length - 1; index > 0; index -= 1) if (source[index] === '/' && source[index - 1] !== '\\') { closingSlash = index; break; }
+    if (closingSlash <= 0) throw new Error('正则斜杠格式不完整');
+    return new RegExp(source.slice(1, closingSlash), source.slice(closingSlash + 1));
+  }
+  return new RegExp(source);
+}
+
+function applyRegexScript(input: string, findRegex: string, replaceString: string, trimString: string, macroMode: 'none' | 'raw' | 'escaped', previewContext: PreviewContext) {
+  const macroExpanded = macroMode === 'none' ? findRegex : expandMacros(findRegex, previewContext);
+  const pattern = parseRegexScript(macroMode === 'escaped' ? escapeRegExp(macroExpanded) : macroExpanded);
+  const trims = trimString.split('\n').map(item => item.trim()).filter(Boolean);
+  const captureCount = Math.max(0, pattern.source.match(/\((?!\?)/g)?.length ?? 0);
+  let matchCount = 0;
+  const output = input.replace(pattern, (...args: unknown[]) => {
+    const matched = String(args[0] ?? '');
+    const captures = args.slice(1, captureCount + 1).map(value => String(value ?? ''));
+    const trimmedMatch = trims.reduce((value, trim) => value.replaceAll(trim, ''), matched);
+    matchCount += 1;
+    return replaceString.replace(/\{\{match\}\}/g, trimmedMatch).replace(/\$\$/g, '$').replace(/\$&/g, trimmedMatch).replace(/\$(\d{1,2})/g, (_, index: string) => captures[Number(index) - 1] ?? '');
+  });
+  return { output, matchCount, pattern: pattern.toString() };
+}
+
+function sanitizePreviewHtml(source: string) {
+  if (typeof DOMParser === 'undefined') return '';
+  const document = new DOMParser().parseFromString(`<div>${source}</div>`, 'text/html');
+  document.querySelectorAll('script,iframe,object,embed,form,link,meta,style').forEach(node => node.remove());
+  document.querySelectorAll('*').forEach(element => {
+    [...element.attributes].forEach(attribute => {
+      if (attribute.name.toLowerCase().startsWith('on') || /^(javascript|data):/i.test(attribute.value)) element.removeAttribute(attribute.name);
+    });
+  });
+  return document.body.firstElementChild?.innerHTML ?? '';
+}
+
 function collectMatches(value: string, pattern: RegExp) {
   const matches: { index: number; length: number }[] = [];
   const matcher = new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`);
@@ -341,6 +381,12 @@ export default function App() {
   });
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState('统计');
+  const [regexFind, setRegexFind] = useState('/\\*\\*(.*?)\\*\\*/g');
+  const [regexReplace, setRegexReplace] = useState('<strong>$1</strong>');
+  const [regexInput, setRegexInput] = useState('这是一段 **需要美化的文本**。');
+  const [regexTrim, setRegexTrim] = useState('');
+  const [regexMacroMode, setRegexMacroMode] = useState<'none' | 'raw' | 'escaped'>('none');
+  const [regexPlacement, setRegexPlacement] = useState('response');
   const [variableSourceFilter, setVariableSourceFilter] = useState('all');
   const [variableOperationFilter, setVariableOperationFilter] = useState('all');
   const [variableScopeFilter, setVariableScopeFilter] = useState('all');
@@ -415,6 +461,14 @@ export default function App() {
     }).map(row => ({ name: row.name, description: `${row.scope} 变量 · 已在预设中出现`, source: row.source === 'tavern-helper' ? 'tavern-helper' : 'sillytavern', category: '已有变量', insertion: row.name }));
   }, [variables]);
   const macroSuggestions = useMemo(() => (macroMode === 'variable' ? variableSuggestions : MACRO_CATALOG).filter(item => !macroFilter || item.name.toLowerCase().includes(macroFilter.toLowerCase())), [macroMode, macroFilter, variableSuggestions]);
+  const regexPreview = useMemo(() => {
+    try {
+      const result = applyRegexScript(regexInput, regexFind, regexReplace, regexTrim, regexMacroMode, previewContext);
+      return { ...result, html: sanitizePreviewHtml(result.output), error: '' };
+    } catch (error) {
+      return { output: regexInput, matchCount: 0, pattern: '', html: sanitizePreviewHtml(regexInput), error: error instanceof Error ? error.message : '正则表达式无效' };
+    }
+  }, [regexFind, regexReplace, regexInput, regexTrim, regexMacroMode, previewContext]);
   const enabledCount = ordered.filter(x => x.order.enabled).length;
   const wordCount = (prompt?.content ?? '').trim().split(/\s+/).filter(Boolean).length;
 
@@ -641,6 +695,7 @@ export default function App() {
         </SortableContext>
         </DndContext>
         <div className="sidebar-footer"><ShieldCheck size={15}/><span>{diagnostics.length ? `${diagnostics.length} 项结构检查提示` : '结构检查通过'}</span><ChevronDown size={14}/></div>
+        {tab === '正则' && <div className="tool-content regex-tool"><span className="eyebrow">REGEX BEAUTIFY PREVIEW</span><h3>正则与替换预览</h3><p className="muted">按 SillyTavern 的 Find Regex、Replace With、Trim Out 逻辑即时测试。HTML 预览经过安全过滤，仅用于本地查看。</p><div className="regex-editor-grid"><label>测试输入<textarea value={regexInput} onChange={e=>setRegexInput(e.target.value)} rows={5}/></label><div><label>Find Regex<input value={regexFind} onChange={e=>setRegexFind(e.target.value)} placeholder="例如 /\\*\\*(.*?)\\*\\*/g"/></label><label>Replace With<textarea value={regexReplace} onChange={e=>setRegexReplace(e.target.value)} rows={3} placeholder="支持 {{match}}、$1、$2…"/></label><label>Trim Out<textarea value={regexTrim} onChange={e=>setRegexTrim(e.target.value)} rows={2} placeholder="每行一个要先移除的片段"/></label></div></div><div className="regex-options"><CustomSelect ariaLabel="宏处理方式" value={regexMacroMode} options={[{value:'none',label:'宏：不替换'},{value:'raw',label:'宏：原始值'},{value:'escaped',label:'宏：正则转义'}]} onChange={value=>setRegexMacroMode(value as 'none'|'raw'|'escaped')}/><CustomSelect ariaLabel="作用范围模拟" value={regexPlacement} options={[{value:'user',label:'User Input'},{value:'response',label:'AI Response'},{value:'slash',label:'Slash Commands'},{value:'world',label:'World Info'},{value:'reasoning',label:'Reasoning'}]} onChange={setRegexPlacement}/></div><div className={`regex-status ${regexPreview.error?'error':''}`}>{regexPreview.error || `${regexPreview.matchCount} 个匹配 · ${regexPreview.pattern || '等待输入'}`}<span>{regexPlacement === 'response' ? '预览 AI Response' : `预览 ${regexPlacement}`}</span></div><div className="regex-preview-grid"><section><div className="regex-preview-label">替换后的文本</div><pre className="regex-output">{regexPreview.output}</pre></section><section><div className="regex-preview-label">HTML 渲染结果</div><div className="regex-rendered" dangerouslySetInnerHTML={{__html:regexPreview.html}}/></section></div></div>}
       </aside>
       <section className="panel editor-panel">
         {prompt ? <>
@@ -653,7 +708,7 @@ export default function App() {
       </section>
       <aside className="panel tools-panel">
         <details className="generation-settings preset-settings" open><summary>预设参数 <span>作用于整个预设</span></summary><p className="settings-hint">这些字段属于当前 Chat Completion preset，不属于某一条提示词。</p><div className="parameter-grid">{PARAMS.map(param=>{const location=parameterLocation(preset,param.keys);const current=location.scope==='oai_settings'?(preset.oai_settings as Record<string,unknown>)[location.key]:preset[location.key];return <label key={param.label}>{param.label}<input type="number" step={param.step} value={Number(current ?? param.fallback)} onChange={e=>changeParameter(param, Number(e.target.value))}/></label>})}</div></details>
-        <div className="tabs">{['统计','检查','搜索','变量','预览'].map(t => <button key={t} className={tab===t?'selected':''} onClick={()=>setTab(t)}>{t}</button>)}</div>
+        <div className="tabs">{['统计','检查','搜索','变量','正则','预览'].map(t => <button key={t} className={tab===t?'selected':''} onClick={()=>setTab(t)}>{t}</button>)}</div>
         {tab === '统计' && <div className="tool-content"><span className="eyebrow">WORKSPACE SNAPSHOT</span><div className="big-stat">{enabledCount}<small> / {ordered.length}</small></div><p className="muted">已启用条目</p><div className="stat-divider"/><div className="stat-line"><span>提示词总量</span><b>{preset.prompts.length}</b></div><div className="stat-line"><span>可编辑正文</span><b>{preset.prompts.filter(p=>!p.marker).length}</b></div><div className="stat-line"><span>预设参数字段</span><b>{Object.keys(preset).length - 2}</b></div><div className="tip-card"><span>✦</span><p>导入后未修改的字段会在导出时完整保留。</p></div></div>}
         {tab === '检查' && <div className="tool-content"><span className="eyebrow">PRESET DIAGNOSTICS</span><h3>{diagnostics.length ? '需要留意' : '预设结构正常'}</h3><p className="muted">检查条目 ID 和顺序引用</p>{diagnostics.length ? diagnostics.map(x=><div className="diag-item" key={x}>{x}</div>) : <div className="check-card"><Check size={17}/> prompts 与 prompt_order 可解析</div>}<div className="tip-card"><span>i</span><p>未知顶层字段与条目字段会随原文件一同导出。</p></div></div>}
         {tab === '搜索' && <div className="tool-content search-tool"><span className="eyebrow">GLOBAL SEARCH</span><h3>查找与替换</h3><label className="tool-input-label">查找<input value={query} onChange={e=>setQuery(e.target.value)} placeholder="名称、正文或正则表达式"/></label><label className="tool-input-label">替换为<input value={replaceText} onChange={e=>setReplaceText(e.target.value)} placeholder="留空表示删除匹配内容"/></label><div className="search-options"><button type="button" className={`mode-toggle ${searchRegex?'active':''}`} onClick={()=>setSearchRegex(value=>!value)}>正则</button><button type="button" className={`mode-toggle ${searchCaseSensitive?'active':''}`} onClick={()=>setSearchCaseSensitive(value=>!value)}>区分大小写</button></div><p className={`muted ${searchRegex && query && !searchPattern ? 'search-error' : ''}`}>{searchRegex && query && !searchPattern ? '正则表达式无效，请检查语法。' : query ? `找到 ${searchResults.length} 处匹配，可点击结果定位到条目。` : '搜索会同时检查条目名称与正文。'}</p><button type="button" className="button primary replace-button" disabled={!query || !searchResults.length} onClick={replaceAllMatches}>批量替换 {searchResults.length ? `(${searchResults.length})` : ''}</button><div className="search-results">{searchResults.slice(0,80).map((result,index)=><button type="button" className="search-result" key={`${result.identifier}-${result.field}-${result.index}-${index}`} onClick={()=>focusSearchResult(result)}><span>{String(index+1).padStart(2,'0')}</span><div><b>{result.name} · {result.field === 'name' ? '名称' : '正文'}</b><small>{result.excerpt}</small></div></button>)}{searchResults.length > 80 && <small className="muted">仅展示前 80 个结果。</small>}{query && !searchResults.length && searchPattern && <div className="empty-list">没有找到匹配内容</div>}</div></div>}
