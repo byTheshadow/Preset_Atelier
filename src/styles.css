@@ -220,7 +220,8 @@ select option{background:#f9fcfa;color:#273e38}
 .preview-message-head small{margin-left:auto;max-width:52%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;color:var(--muted)}
 .preview-message pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.65 'Noto Sans SC',sans-serif;color:var(--ink)}
 .preview-user-message{border-color:color-mix(in srgb,var(--accent) 55%,var(--line));box-shadow:0 12px 28px -24px var(--accent)}
-.macro-menu{position:absolute;z-index:4;left:53px;right:18px;bottom:15px;display:flex;flex-direction:column;max-height:190px;overflow:auto;padding:5px;border:1px solid var(--line);border-radius:13px;background:var(--glass-strong);box-shadow:var(--shadow);backdrop-filter:blur(20px)}
+.macro-menu{position:absolute;z-index:4;width:min(430px,calc(100% - 71px));display:flex;flex-direction:column;max-height:190px;overflow:auto;padding:5px;border:1px solid var(--line);border-radius:13px;background:var(--glass-strong);box-shadow:var(--shadow);backdrop-filter:blur(20px);transform:translateY(4px)}
+.macro-menu.above{transform:translateY(-4px)}
 .macro-menu button{display:flex;align-items:center;gap:10px;border:0;border-radius:9px;background:transparent;padding:8px 10px;text-align:left;color:var(--ink)}
 .macro-menu button:hover,.macro-menu button.selected{background:var(--soft)}
 .macro-menu button span{font:11px ui-monospace,monospace;color:var(--accent)}

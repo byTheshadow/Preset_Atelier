@@ -419,6 +419,7 @@ export default function App() {
   const [macroMode, setMacroMode] = useState<'macro' | 'variable'>('macro');
   const [macroFilter, setMacroFilter] = useState('');
   const [macroIndex, setMacroIndex] = useState(0);
+  const [macroMenuPosition, setMacroMenuPosition] = useState({ left: 53, top: 15, above: false });
   const [previewContext, setPreviewContext] = useState<PreviewContext>({ char: '角色', user: '用户', persona: '暂无用户人设', world: '这里是世界书条目模拟内容。', chat: '这里是聊天记录模拟内容。', userMessage: '你好，请介绍一下现在的场景。' });
   const [toast, setToast] = useState('');
   const [fileName, setFileName] = useState('我的日常预设');
@@ -482,6 +483,43 @@ export default function App() {
     }).map(row => ({ name: row.name, description: `${row.scope} 变量 · 已在预设中出现`, source: row.source === 'tavern-helper' ? 'tavern-helper' : 'sillytavern', category: '已有变量', insertion: row.name }));
   }, [variables]);
   const macroSuggestions = useMemo(() => (macroMode === 'variable' ? variableSuggestions : MACRO_CATALOG).filter(item => !macroFilter || item.name.toLowerCase().includes(macroFilter.toLowerCase())), [macroMode, macroFilter, variableSuggestions]);
+  const positionMacroMenu = () => {
+    const area = textareaRef.current;
+    const wrap = area?.parentElement;
+    if (!area || !wrap || !macroOpen || !macroSuggestions.length) return;
+    const styles = window.getComputedStyle(area);
+    const areaRect = area.getBoundingClientRect();
+    const mirror = document.createElement('div');
+    const marker = document.createElement('span');
+    Object.assign(mirror.style, {
+      position: 'fixed', left: `${areaRect.left}px`, top: `${areaRect.top}px`, visibility: 'hidden', pointerEvents: 'none', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere',
+      boxSizing: 'border-box', width: `${area.clientWidth}px`, padding: styles.padding, border: styles.border,
+      font: styles.font, letterSpacing: styles.letterSpacing, lineHeight: styles.lineHeight, tabSize: styles.tabSize,
+    });
+    mirror.textContent = (area.value ?? '').slice(0, area.selectionStart);
+    marker.textContent = '\u200b';
+    mirror.appendChild(marker);
+    document.body.appendChild(mirror);
+    const markerRect = marker.getBoundingClientRect();
+    const wrapRect = wrap.getBoundingClientRect();
+    const caretTop = markerRect.top - area.scrollTop - wrapRect.top;
+    const caretLeft = markerRect.left - area.scrollLeft - wrapRect.left;
+    const menuHeight = 190;
+    const above = wrap.clientHeight - caretTop < menuHeight + 18;
+    const top = above ? Math.max(8, caretTop - menuHeight - 4) : Math.min(wrap.clientHeight - 42, caretTop + 4);
+    const left = Math.max(53, Math.min(caretLeft, wrap.clientWidth - 250));
+    setMacroMenuPosition({ left, top, above });
+    mirror.remove();
+  };
+  useEffect(() => {
+    if (!macroOpen || !macroSuggestions.length) return;
+    const frame = requestAnimationFrame(positionMacroMenu);
+    const area = textareaRef.current;
+    const reposition = () => requestAnimationFrame(positionMacroMenu);
+    area?.addEventListener('scroll', reposition);
+    window.addEventListener('resize', reposition);
+    return () => { cancelAnimationFrame(frame); area?.removeEventListener('scroll', reposition); window.removeEventListener('resize', reposition); };
+  }, [macroOpen, macroSuggestions.length, macroFilter, prompt?.content]);
   const regexPreview = useMemo(() => {
     try {
       const result = applyRegexScript(regexInput, regexFind, regexReplace, regexTrim, regexMacroMode, previewContext);
@@ -729,7 +767,7 @@ export default function App() {
           <div className="editor-heading"><div className="title-edit"><input aria-label="条目名称" value={prompt.name} onChange={e => changePrompt({ name: e.target.value })}/><span className="role-chip">{ROLE_NAMES[prompt.role ?? 'system'] ?? prompt.role}</span></div><div className="editor-actions"><button className="icon-button" title="上移" onClick={() => move(prompt.identifier, -1)}><ArrowUp size={16}/></button><button className="icon-button" title="下移" onClick={() => move(prompt.identifier, 1)}><ArrowDown size={16}/></button><CustomSelect className="role-picker" ariaLabel="消息角色" value={prompt.role ?? 'system'} options={[{ value: 'system', label: 'System' }, { value: 'user', label: 'User' }, { value: 'assistant', label: 'Assistant' }]} onChange={role => changePrompt({ role })}/></div></div>
           {prompt.marker && <div className="marker-note"><span>◇</span> 这是酒馆内置注入位，正文由角色卡、世界书或聊天记录提供。</div>}
           <div className="editor-tools"><span>正文模式</span><button className={`mode-toggle ${!renderMarkdown?'active':''}`} onClick={()=>setRenderMarkdown(v=>!v)}>{renderMarkdown?'渲染预览':'纯文本编辑'}</button><button className={highlightSyntax?'mode-toggle active':'mode-toggle'} onClick={()=>setHighlightSyntax(v=>!v)}>语法高亮 {highlightSyntax?'开':'关'}</button></div>
-          {renderMarkdown ? <article className="markdown-preview">{renderContent(prompt.content ?? '',true,highlightSyntax)}</article> : <div className={`textarea-wrap ${highlightSyntax?'syntax-enabled':''}`}><pre ref={syntaxLayerRef} className="syntax-layer" aria-hidden="true">{renderContent(prompt.content ?? '',false,highlightSyntax)}<span> </span></pre><div ref={lineRailRef} className="line-rail" onScroll={e=>syncEditorScroll(e.currentTarget)}>{Array.from({length:Math.max(1,(prompt.content ?? '').split('\n').length)},(_,i)=><span key={i}>{String(i+1).padStart(2,'0')}</span>)}</div><textarea ref={textareaRef} spellCheck={false} value={prompt.content ?? ''} onScroll={e=>syncEditorScroll(e.currentTarget)} onKeyDown={handleEditorKeyDown} onChange={handleEditorChange} placeholder="在这里编写提示词…" aria-label="提示词正文"/>{macroOpen && macroSuggestions.length > 0 && <div className="macro-menu" role="listbox" aria-label="宏补全">{macroSuggestions.map((item,index)=><button type="button" key={item.name} className={index===macroIndex?'selected':''} onMouseDown={event=>event.preventDefault()} onClick={()=>insertMacro(item.insertion ?? item.name)}><span>{macroMode === 'variable' ? item.name : `{{${item.insertion ?? item.name}}}`}</span><small>{item.description}</small></button>)}</div>}</div>}
+          {renderMarkdown ? <article className="markdown-preview">{renderContent(prompt.content ?? '',true,highlightSyntax)}</article> : <div className={`textarea-wrap ${highlightSyntax?'syntax-enabled':''}`}><pre ref={syntaxLayerRef} className="syntax-layer" aria-hidden="true">{renderContent(prompt.content ?? '',false,highlightSyntax)}<span> </span></pre><div ref={lineRailRef} className="line-rail" onScroll={e=>syncEditorScroll(e.currentTarget)}>{Array.from({length:Math.max(1,(prompt.content ?? '').split('\n').length)},(_,i)=><span key={i}>{String(i+1).padStart(2,'0')}</span>)}</div><textarea ref={textareaRef} spellCheck={false} value={prompt.content ?? ''} onScroll={e=>syncEditorScroll(e.currentTarget)} onKeyDown={handleEditorKeyDown} onChange={handleEditorChange} placeholder="在这里编写提示词…" aria-label="提示词正文"/>{macroOpen && macroSuggestions.length > 0 && <div className={`macro-menu ${macroMenuPosition.above ? 'above' : ''}`} style={{ left: macroMenuPosition.left, top: macroMenuPosition.top }} role="listbox" aria-label="宏补全">{macroSuggestions.map((item,index)=><button type="button" key={item.name} className={index===macroIndex?'selected':''} onMouseDown={event=>event.preventDefault()} onClick={()=>insertMacro(item.insertion ?? item.name)}><span>{macroMode === 'variable' ? item.name : `{{${item.insertion ?? item.name}}}`}</span><small>{item.description}</small></button>)}</div>}</div>}
           <footer className="editor-footer"><span><i className="save-dot"/> 自动保存在此浏览器</span><span>{wordCount} 词 <i>·</i> {prompt.content?.length ?? 0} 字符</span><span>Ctrl + Enter 在下方新建</span></footer>
         </> : <div className="empty-editor">从左侧选择一条提示词</div>}
       </section>
