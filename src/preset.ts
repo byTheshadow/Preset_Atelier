@@ -14,7 +14,9 @@ export function parsePreset(input: unknown): Preset {
 }
 
 export function activeOrder(preset: Preset): OrderGroup | undefined {
-  return preset.prompt_order.find(group => group.character_id === 100000) ?? preset.prompt_order.find(group => group.character_id === 100001) ?? preset.prompt_order[0];
+  // SillyTavern uses 100001 for the live/global order in current presets.
+  // 100000 remains the legacy/default fallback used by older exports.
+  return preset.prompt_order.find(group => group.character_id === 100001) ?? preset.prompt_order.find(group => group.character_id === 100000) ?? preset.prompt_order[0];
 }
 
 export function starterPreset(): Preset {

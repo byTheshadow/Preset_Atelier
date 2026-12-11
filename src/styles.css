@@ -186,6 +186,25 @@ select option{background:#f9fcfa;color:#273e38}
 .variable-row{align-items:center}
 .variable-kind{flex:none;min-width:30px;padding:4px 5px;border-radius:6px;background:rgba(190,94,117,.12);color:#a94f7d;font-size:9px;text-align:center}
 .variable-row.known .variable-kind{background:var(--soft);color:var(--accent)}
+.variable-filter-input{width:100%;height:36px;border:1px solid var(--line);border-radius:10px;background:var(--glass-strong);padding:0 10px;font-size:11px;color:var(--ink)}
+.variable-filters{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:10px 0}
+.variable-filters select{width:100%;min-width:0;border:1px solid var(--line);border-radius:9px;background:var(--glass-strong);padding:8px 7px;font-size:10px;color:var(--ink)}
+.variable-filters select:last-child{grid-column:1/-1}
+.variable-row-card{padding:11px;border:1px solid var(--line);border-radius:14px;background:var(--glass-strong)}
+.variable-row-head{display:flex;align-items:center;gap:8px;min-width:0}
+.variable-row-head b{font:11px ui-monospace,monospace;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.variable-row-head small{margin-left:auto;color:var(--muted);font-size:9px}
+.variable-kind.sillytavern{background:var(--soft);color:var(--accent)}
+.variable-kind.tavern-helper{background:rgba(105,111,190,.14);color:#646bb2}
+.variable-kind.custom{background:rgba(190,94,117,.12);color:#a94f7d}
+.variable-counts{display:flex;gap:8px;margin:9px 0 7px;color:var(--muted);font-size:9px}
+.variable-locations{display:flex;flex-direction:column;gap:4px}
+.variable-locations button{display:flex;align-items:center;gap:8px;border:0;border-radius:8px;background:var(--soft);padding:6px 7px;text-align:left;color:var(--ink)}
+.variable-locations button:hover{background:var(--line)}
+.variable-locations button b{min-width:48px;color:var(--accent);font:9px ui-monospace,monospace}
+.variable-locations button small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:9px}
+.prompt-row.detached{opacity:.72;border:1px dashed var(--line)}
+.prompt-row.detached .drag-handle{opacity:.2}
 .preview-context{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:15px 0 18px}
 .preview-context label{display:flex;flex-direction:column;gap:5px;font-size:10px;color:var(--muted)}
 .preview-context label:nth-last-child(-n+2){grid-column:1/-1}

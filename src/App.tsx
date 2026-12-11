@@ -155,16 +155,39 @@ function parameterLocation(preset: Preset, aliases: string[]) {
 
 type SearchResult = { identifier: string; name: string; field: 'name' | 'content'; index: number; length: number; count: number; excerpt: string };
 type PreviewContext = { char: string; user: string; persona: string; world: string; chat: string };
-type MacroSuggestion = { name: string; description: string };
+type MacroSource = 'sillytavern' | 'tavern-helper';
+type MacroSuggestion = { name: string; description: string; source: MacroSource; category: string; insertion?: string };
+type VariableOperation = 'get' | 'set' | 'update' | 'check' | 'delete' | 'macro' | 'unknown';
+type VariableLocation = { promptIndex: number; promptName: string; line: number; index: number; expression: string; operation: VariableOperation; source: MacroSource | 'custom'; scope: string };
+type VariableRow = { key: string; name: string; source: MacroSource | 'custom'; scope: string; kind: 'variable' | 'macro' | 'unknown'; getCount: number; setCount: number; updateCount: number; locations: VariableLocation[] };
 
+const stMacro = (name: string, description: string, category: string): MacroSuggestion => ({ name, description, source: 'sillytavern', category, insertion: category === 'SillyTavern 变量' ? name + '::' : undefined });
+const helperMacro = (name: string, description: string, category = '酒馆助手变量'): MacroSuggestion => ({ name, description, source: 'tavern-helper', category, insertion: name + '::' });
 const MACRO_CATALOG: MacroSuggestion[] = [
-  { name: 'char', description: '当前角色名' }, { name: 'user', description: '当前用户名' },
-  { name: 'persona', description: '用户人设' }, { name: 'description', description: '角色描述' },
-  { name: 'scenario', description: '场景设定' }, { name: 'world', description: '世界书模拟内容' },
-  { name: 'chat', description: '聊天记录模拟内容' }, { name: 'lastMessage', description: '最近一条消息' },
-  { name: 'system', description: '系统消息上下文' },
+  stMacro('char', '当前角色名', '角色与用户'), stMacro('user', '当前用户/人设名称', '角色与用户'), stMacro('group', '群聊成员名称列表', '角色与用户'), stMacro('groupNotMuted', '未静音的群聊成员列表', '角色与用户'),
+  stMacro('charIfNotGroup', '非群聊时返回角色名', '角色与用户'), stMacro('notChar', '除当前说话者外的参与者', '角色与用户'),
+  stMacro('description', '角色描述', '角色卡'), stMacro('personality', '角色性格', '角色卡'), stMacro('scenario', '角色场景', '角色卡'), stMacro('persona', '用户人设描述', '角色卡'),
+  stMacro('charPrompt', '角色卡主提示词覆盖', '角色卡'), stMacro('charInstruction', '角色卡后置指令覆盖', '角色卡'), stMacro('charDepthPrompt', '角色卡深度提示词', '角色卡'), stMacro('charCreatorNotes', '角色卡创建者笔记', '角色卡'),
+  stMacro('charVersion', '角色卡版本号', '角色卡'), stMacro('mesExamples', '格式化示例对话', '角色卡'), stMacro('mesExamplesRaw', '原始示例对话', '角色卡'), stMacro('charFirstMessage', '角色卡首条消息', '角色卡'), stMacro('original', '原始消息内容', '角色卡'),
+  stMacro('lastMessage', '聊天记录最后一条消息', '聊天记录'), stMacro('lastMessageId', '最后一条消息索引', '聊天记录'), stMacro('lastUserMessage', '最后一条用户消息', '聊天记录'), stMacro('lastCharMessage', '最后一条角色消息', '聊天记录'),
+  stMacro('firstIncludedMessageId', '当前上下文的首条消息索引', '聊天记录'), stMacro('firstDisplayedMessageId', '当前显示区域的首条消息索引', '聊天记录'), stMacro('lastSwipeId', '最后一条消息的最后 swipe', '聊天记录'), stMacro('currentSwipeId', '当前 swipe 索引', '聊天记录'), stMacro('allChatRange', '完整聊天范围', '聊天记录'), stMacro('summary', '最新聊天摘要', '聊天记录'),
+  stMacro('time', '当前本地时间', '时间'), stMacro('date', '当前本地日期', '时间'), stMacro('weekday', '当前星期', '时间'), stMacro('isotime', 'HH:mm 时间', '时间'), stMacro('isodate', 'YYYY-MM-DD 日期', '时间'), stMacro('datetimeformat', '按格式输出日期时间', '时间'), stMacro('idleDuration', '距上一条用户消息的时长', '时间'),
+  stMacro('getvar', '读取局部变量', 'SillyTavern 变量'), stMacro('setvar', '写入局部变量', 'SillyTavern 变量'), stMacro('addvar', '累加或拼接局部变量', 'SillyTavern 变量'), stMacro('incvar', '局部变量加一', 'SillyTavern 变量'), stMacro('decvar', '局部变量减一', 'SillyTavern 变量'), stMacro('hasvar', '检查局部变量是否存在', 'SillyTavern 变量'), stMacro('deletevar', '删除局部变量', 'SillyTavern 变量'),
+  stMacro('getglobalvar', '读取全局变量', 'SillyTavern 变量'), stMacro('setglobalvar', '写入全局变量', 'SillyTavern 变量'), stMacro('addglobalvar', '累加或拼接全局变量', 'SillyTavern 变量'), stMacro('incglobalvar', '全局变量加一', 'SillyTavern 变量'), stMacro('decglobalvar', '全局变量减一', 'SillyTavern 变量'), stMacro('hasglobalvar', '检查全局变量是否存在', 'SillyTavern 变量'), stMacro('deleteglobalvar', '删除全局变量', 'SillyTavern 变量'),
+  stMacro('maxPrompt', '最大提示词上下文', '运行时'), stMacro('maxContextTokens', '最大上下文 token 数', '运行时'), stMacro('maxResponseTokens', '最大回复 token 数', '运行时'), stMacro('model', '当前模型名', '运行时'), stMacro('isMobile', '是否移动端', '运行时'), stMacro('lastGenerationType', '上一次生成类型', '运行时'), stMacro('hasExtension', '检查扩展是否启用', '运行时'),
+  stMacro('systemPrompt', '当前系统提示词', '提示模板'), stMacro('defaultSystemPrompt', '默认系统提示词', '提示模板'), stMacro('authorsNote', '作者注释', '提示模板'), stMacro('charAuthorsNote', '角色作者注释', '提示模板'), stMacro('chatSeparator', '示例对话分隔符', '提示模板'), stMacro('chatStart', '聊天起始标记', '提示模板'), stMacro('reasoningPrefix', '思维链前缀', '提示模板'), stMacro('reasoningSuffix', '思维链后缀', '提示模板'),
+  stMacro('if', '条件块宏', '工具'), stMacro('random', '随机选择', '工具'), stMacro('pick', '稳定随机选择', '工具'), stMacro('roll', '骰子表达式', '工具'), stMacro('newline', '插入换行', '工具'), stMacro('space', '插入空格', '工具'), stMacro('noop', '输出空字符串', '工具'), stMacro('trim', '去除两端换行', '工具'), stMacro('reverse', '反转文本', '工具'), stMacro('input', '当前聊天输入框内容', '工具'),
+  helperMacro('get_global_variable', '读取酒馆助手 global 变量', '酒馆助手变量'), helperMacro('get_preset_variable', '读取酒馆助手 preset 变量', '酒馆助手变量'), helperMacro('get_character_variable', '读取酒馆助手 character 变量', '酒馆助手变量'), helperMacro('get_chat_variable', '读取酒馆助手 chat 变量', '酒馆助手变量'), helperMacro('get_message_variable', '读取酒馆助手 message 变量', '酒馆助手变量'), helperMacro('format_message_variable', '格式化读取最新楼层变量', '酒馆助手变量'),
+  stMacro('.variable', '局部变量读取/操作简写', '变量简写'), stMacro('$variable', '全局变量读取/操作简写', '变量简写'),
 ];
-const KNOWN_MACROS = new Set(MACRO_CATALOG.map(item => item.name));
+const KNOWN_MACROS = new Set(MACRO_CATALOG.map(item => item.name.toLowerCase()));
+const ST_VARIABLE_OPERATIONS: Record<string, { operation: VariableOperation; scope: string }> = {
+  getvar: { operation: 'get', scope: 'local' }, setvar: { operation: 'set', scope: 'local' }, addvar: { operation: 'update', scope: 'local' }, incvar: { operation: 'update', scope: 'local' }, decvar: { operation: 'update', scope: 'local' }, hasvar: { operation: 'check', scope: 'local' }, deletevar: { operation: 'delete', scope: 'local' },
+  getglobalvar: { operation: 'get', scope: 'global' }, setglobalvar: { operation: 'set', scope: 'global' }, addglobalvar: { operation: 'update', scope: 'global' }, incglobalvar: { operation: 'update', scope: 'global' }, decglobalvar: { operation: 'update', scope: 'global' }, hasglobalvar: { operation: 'check', scope: 'global' }, deleteglobalvar: { operation: 'delete', scope: 'global' },
+};
+const HELPER_VARIABLE_OPERATIONS: Record<string, { operation: VariableOperation; scope: string }> = {
+  get_global_variable: { operation: 'get', scope: 'global' }, get_preset_variable: { operation: 'get', scope: 'preset' }, get_character_variable: { operation: 'get', scope: 'character' }, get_chat_variable: { operation: 'get', scope: 'chat' }, get_message_variable: { operation: 'get', scope: 'message' }, format_message_variable: { operation: 'get', scope: 'message' },
+};
 
 function escapeRegExp(value: string) { return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 
@@ -201,12 +224,13 @@ function makeSearchResults(prompts: Prompt[], query: string, regex: boolean, cas
 function expandMacros(source: string, context: PreviewContext) {
   const values: Record<string, string> = {
     char: context.char, user: context.user, persona: context.persona, description: context.persona,
-    scenario: context.world, world: context.world, chat: context.chat, chatHistory: context.chat,
-    lastMessage: context.chat, system: '系统上下文（模拟）',
+    scenario: context.world, world: context.world, chat: context.chat, chathistory: context.chat,
+    lastmessage: context.chat, system: '系统上下文（模拟）',
   };
   return source.replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (_, rawName: string) => {
     const name = rawName.trim();
-    return name in values && values[name] ? values[name] : `〔未解析宏：${name}〕`;
+    const key = name.toLowerCase();
+    return key in values && values[key] ? values[key] : `〔未解析宏：${name}〕`;
   });
 }
 
@@ -220,28 +244,79 @@ function markerPreview(prompt: Prompt, context: PreviewContext) {
   return `〔酒馆注入位：${prompt.name}〕`;
 }
 
-function variableRows(prompts: Prompt[]) {
-  const rows = new Map<string, { name: string; count: number; known: boolean; sources: string[] }>();
-  for (const prompt of prompts) {
-    const tokens = prompt.content?.matchAll(/\{\{\s*([^{}]+?)\s*\}\}/g) ?? [];
-    for (const match of tokens) {
-      const name = match[1].trim();
-      const row = rows.get(name) ?? { name, count: 0, known: KNOWN_MACROS.has(name), sources: [] };
-      row.count += 1;
-      if (!row.sources.includes(prompt.name)) row.sources.push(prompt.name);
-      rows.set(name, row);
+function extractMacroOccurrences(source: string) {
+  const occurrences: { expression: string; index: number; end: number }[] = [];
+  let cursor = 0;
+  while (cursor < source.length) {
+    const start = source.indexOf('{{', cursor);
+    if (start < 0) break;
+    let depth = 1;
+    let position = start + 2;
+    let end = -1;
+    while (position < source.length && depth > 0) {
+      const nextOpen = source.indexOf('{{', position);
+      const nextClose = source.indexOf('}}', position);
+      if (nextClose < 0) break;
+      if (nextOpen >= 0 && nextOpen < nextClose) { depth += 1; position = nextOpen + 2; }
+      else { depth -= 1; end = nextClose + 2; position = end; }
     }
+    if (depth === 0) {
+      occurrences.push({ expression: source.slice(start + 2, end - 2), index: start, end });
+      cursor = end;
+    } else cursor = start + 2;
   }
-  return [...rows.values()].sort((a, b) => Number(a.known) - Number(b.known) || a.name.localeCompare(b.name));
+  return occurrences;
 }
 
-function SortablePromptRow({ id, index, name, role, contentLength, marker, enabled, active, isOver, dropPosition, onSelect, onToggle }: {
-  id: string; index: number; name: string; role: string; contentLength: number; marker: boolean; enabled: boolean; active: boolean; isOver: boolean; dropPosition: 'before' | 'after' | null; onSelect: () => void; onToggle: () => void;
+function classifyMacroExpression(expression: string): Omit<VariableLocation, 'promptIndex' | 'promptName' | 'line' | 'index'> {
+  const clean = expression.trim().replace(/^[#!/]+\s*/, '');
+  const shorthand = /^([.$])\s*([A-Za-z][A-Za-z0-9_-]*)(?:\s*(.*))?$/.exec(clean);
+  if (shorthand) {
+    const rest = (shorthand[3] ?? '').trim();
+    const operation: VariableOperation = !rest ? 'get' : /^(?:\+\+|--|\+=|-=)/.test(rest) ? 'update' : 'set';
+    return { name: shorthand[2], source: 'custom', scope: shorthand[1] === '.' ? 'local' : 'global', operation, expression, kind: 'variable' };
+  }
+  const headMatch = /^([A-Za-z][A-Za-z0-9_-]*)(?:(?:::|:|\s+)(.*))?$/.exec(clean);
+  const head = (headMatch?.[1] ?? clean).toLowerCase();
+  const args = (headMatch?.[2] ?? '').trim();
+  const variableName = args.split(/::|\s+/)[0]?.trim() || head;
+  const stOperation = ST_VARIABLE_OPERATIONS[head];
+  if (stOperation) return { name: variableName, source: 'custom', scope: stOperation.scope, operation: stOperation.operation, expression, kind: 'variable' };
+  const helperOperation = HELPER_VARIABLE_OPERATIONS[head];
+  if (helperOperation) return { name: variableName, source: 'tavern-helper', scope: helperOperation.scope, operation: helperOperation.operation, expression, kind: 'variable' };
+  if (KNOWN_MACROS.has(head)) return { name: head, source: MACRO_CATALOG.find(item => item.name.toLowerCase() === head)?.source ?? 'sillytavern', scope: 'context', operation: 'macro', expression, kind: 'macro' };
+  return { name: head || 'unknown', source: 'custom', scope: 'custom', operation: 'unknown', expression, kind: 'unknown' };
+}
+
+function variableRows(prompts: Prompt[]): VariableRow[] {
+  const rows = new Map<string, VariableRow>();
+  prompts.forEach((prompt, promptIndex) => {
+    const source = prompt.content ?? '';
+    for (const occurrence of extractMacroOccurrences(source)) {
+      const nested = extractMacroOccurrences(occurrence.expression);
+      const targets = nested.length ? [occurrence, ...nested.map(item => ({ ...item, index: occurrence.index + 2 + item.index }))] : [occurrence];
+      for (const target of targets) {
+        const parsed = classifyMacroExpression(target.expression);
+        const key = [parsed.source, parsed.scope, parsed.kind, parsed.name.toLowerCase()].join(':');
+        const row = rows.get(key) ?? { key, name: parsed.name, source: parsed.source, scope: parsed.scope, kind: parsed.kind, getCount: 0, setCount: 0, updateCount: 0, locations: [] };
+        if (parsed.operation === 'get') row.getCount += 1;
+        if (parsed.operation === 'set') row.setCount += 1;
+        if (parsed.operation === 'update') row.updateCount += 1;
+        row.locations.push({ ...parsed, promptIndex, promptName: prompt.name, line: source.slice(0, target.index).split('\n').length, index: target.index });
+        rows.set(key, row);
+      }
+    }
+  });
+  return [...rows.values()].sort((a, b) => a.source.localeCompare(b.source) || a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name));
+}
+
+function SortablePromptRow({ id, index, name, role, contentLength, marker, enabled, detached, active, isOver, dropPosition, onSelect, onToggle }: {
+  id: string; index: number; name: string; role: string; contentLength: number; marker: boolean; enabled: boolean; detached: boolean; active: boolean; isOver: boolean; dropPosition: 'before' | 'after' | null; onSelect: () => void; onToggle: () => void;
 }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
-  return <div ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }} className={`prompt-row ${active ? 'active' : ''} ${isDragging ? 'dragging' : ''} ${isOver ? 'drop-target' : ''}`}>
-    <button className="row-main" onClick={onSelect}><span className="drag-handle" {...attributes} {...listeners} onClick={e=>e.stopPropagation()} aria-label={`拖动排序：${name}`}><Grip className="grip" size={15}/></span><span className="row-number">{String(index).padStart(2,'0')}</span><span className="row-copy"><strong>{name}</strong><small>{role} <i>·</i> {marker ? '酒馆注入位' : `${contentLength} 字符`}</small></span></button>
-    <button className={`toggle ${enabled ? 'on' : ''}`} aria-label={`${enabled ? '关闭' : '开启'} ${name}`} onClick={onToggle}><span/></button>
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id, disabled: detached });
+  return <div ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }} className={`prompt-row ${detached ? 'detached' : ''} ${active ? 'active' : ''} ${isDragging ? 'dragging' : ''} ${isOver ? 'drop-target' : ''}`}>
+    <button className="row-main" onClick={onSelect}><span className="drag-handle" {...(!detached ? attributes : {})} {...(!detached ? listeners : {})} onClick={e=>e.stopPropagation()} aria-label={`拖动排序：${name}`}><Grip className="grip" size={15}/></span><span className="row-number">{String(index).padStart(2,'0')}</span><span className="row-copy"><strong>{name}</strong><small>{role} <i>·</i> {detached ? '未列入当前顺序' : marker ? '酒馆注入位' : `${contentLength} 字符`}</small></span></button>
+    <button className={`toggle ${enabled ? 'on' : ''}`} aria-label={`${detached ? '加入顺序' : enabled ? '关闭' : '开启'} ${name}`} title={detached ? '加入当前 prompt_order' : undefined} onClick={onToggle}><span/></button>
     {isOver && dropPosition && <div className={`drop-indicator ${dropPosition}`} aria-hidden="true"><span/><b>放在这里</b><span/></div>}
   </div>;
 }
@@ -259,6 +334,10 @@ export default function App() {
   });
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState('统计');
+  const [variableSourceFilter, setVariableSourceFilter] = useState('all');
+  const [variableOperationFilter, setVariableOperationFilter] = useState('all');
+  const [variableScopeFilter, setVariableScopeFilter] = useState('all');
+  const [variableQuery, setVariableQuery] = useState('');
   const [searchRegex, setSearchRegex] = useState(false);
   const [searchCaseSensitive, setSearchCaseSensitive] = useState(false);
   const [replaceText, setReplaceText] = useState('');
@@ -291,12 +370,16 @@ export default function App() {
   const group = activeOrder(preset);
   const ordered = useMemo(() => {
     const byId = new Map(preset.prompts.map(p => [p.identifier, p]));
-    return (group?.order ?? []).map(o => ({ order: o, prompt: byId.get(o.identifier) })).filter((x): x is { order: OrderItem; prompt: Prompt } => !!x.prompt);
+    const listed = (group?.order ?? []).map(o => ({ order: o, prompt: byId.get(o.identifier) })).filter((x): x is { order: OrderItem; prompt: Prompt } => !!x.prompt);
+    const listedIds = new Set(listed.map(item => item.prompt.identifier));
+    const detached = preset.prompts.filter(item => !listedIds.has(item.identifier)).map(item => ({ order: { identifier: item.identifier, enabled: false, __detached: true }, prompt: item }));
+    return [...listed, ...detached];
   }, [preset, group]);
   const searchPattern = useMemo(() => compileSearch(query, searchRegex, searchCaseSensitive), [query, searchRegex, searchCaseSensitive]);
   const visible = ordered.filter(x => { const value = `${x.prompt.name}\n${x.prompt.content ?? ''}`; if (!query) return true; if (!searchPattern) return value.toLowerCase().includes(query.toLowerCase()); searchPattern.lastIndex = 0; return searchPattern.test(value); });
   const searchResults = useMemo(() => makeSearchResults(preset.prompts, query, searchRegex, searchCaseSensitive), [preset.prompts, query, searchRegex, searchCaseSensitive]);
   const variables = useMemo(() => variableRows(preset.prompts), [preset.prompts]);
+  const filteredVariables = useMemo(() => variables.filter(row => { const sourceMatch = variableSourceFilter === 'all' || row.source === variableSourceFilter; const scopeMatch = variableScopeFilter === 'all' || row.scope === variableScopeFilter; const operationMatch = variableOperationFilter === 'all' || row.locations.some(location => variableOperationFilter === 'get' ? location.operation === 'get' : variableOperationFilter === 'set' ? location.operation === 'set' : ['update','check','delete'].includes(location.operation)); const queryMatch = !variableQuery || row.name.toLowerCase().includes(variableQuery.toLowerCase()); return sourceMatch && scopeMatch && operationMatch && queryMatch; }), [variables, variableSourceFilter, variableOperationFilter, variableScopeFilter, variableQuery]);
   const previewMessages = useMemo(() => ordered.filter(x => x.order.enabled).map(({ prompt: item, order }) => ({ prompt: item, order, content: markerPreview(item, previewContext) })), [ordered, previewContext]);
   const macroSuggestions = useMemo(() => MACRO_CATALOG.filter(item => !macroFilter || item.name.toLowerCase().includes(macroFilter.toLowerCase())), [macroFilter]);
   const enabledCount = ordered.filter(x => x.order.enabled).length;
@@ -334,7 +417,7 @@ export default function App() {
     if (!macroOpen || !macroSuggestions.length) return;
     if (event.key === 'Escape') { event.preventDefault(); setMacroOpen(false); return; }
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); const delta = event.key === 'ArrowDown' ? 1 : -1; setMacroIndex(index => (index + delta + macroSuggestions.length) % macroSuggestions.length); return; }
-    if (event.key === 'Enter' || event.key === 'Tab') { event.preventDefault(); insertMacro(macroSuggestions[macroIndex].name); }
+    if (event.key === 'Enter' || event.key === 'Tab') { event.preventDefault(); insertMacro(macroSuggestions[macroIndex].insertion ?? macroSuggestions[macroIndex].name); }
   };
   const insertMacro = (name: string) => {
     const area = textareaRef.current;
@@ -354,6 +437,10 @@ export default function App() {
     if (index < 0) return;
     setSelected(index);
     if (result.field === 'content') requestAnimationFrame(() => { textareaRef.current?.focus(); textareaRef.current?.setSelectionRange(result.index, result.index + result.length); });
+  };
+  const focusVariableLocation = (location: VariableLocation) => {
+    setSelected(location.promptIndex);
+    requestAnimationFrame(() => { textareaRef.current?.focus(); textareaRef.current?.setSelectionRange(location.index, location.index + location.expression.length + 4); });
   };
   const replaceAllMatches = () => {
     if (!query) { notify('先输入要查找的内容'); return; }
@@ -381,6 +468,11 @@ export default function App() {
     return { ...p, [location.key]: value };
   });
   const changeOrder = (id: string, patch: Record<string, unknown>) => setPreset(p => ({ ...p, prompt_order: p.prompt_order.map(g => g === activeOrder(p) ? { ...g, order: g.order.map(o => o.identifier === id ? { ...o, ...patch } : o) } : g) }));
+  const toggleOrder = (id: string, enabled: boolean) => setPreset(p => {
+    const current = activeOrder(p);
+    if (!current) return p;
+    return { ...p, prompt_order: p.prompt_order.map(g => g === current ? { ...g, order: g.order.some(item => item.identifier === id) ? g.order.map(item => item.identifier === id ? { ...item, enabled } : item) : [...g.order, { identifier: id, enabled: true }] } : g) };
+  });
   const move = (id: string, direction: -1 | 1) => setPreset(p => ({ ...p, prompt_order: p.prompt_order.map(g => {
     if (g !== activeOrder(p)) return g;
     const list = [...g.order], i = list.findIndex(x => x.identifier === id), j = i + direction;
@@ -505,7 +597,7 @@ export default function App() {
         <SortableContext items={visible.map(x=>x.prompt.identifier)} strategy={verticalListSortingStrategy}>
         <div className="prompt-list">{visible.map(({ prompt: item, order }) => {
           const realIndex = preset.prompts.findIndex(p => p.identifier === item.identifier);
-          return <SortablePromptRow key={item.identifier} id={item.identifier} index={ordered.findIndex(x=>x.prompt.identifier===item.identifier)+1} name={item.name} role={ROLE_NAMES[item.role ?? 'system'] ?? item.role ?? 'SYSTEM'} contentLength={(item.content ?? '').length} marker={!!item.marker} enabled={order.enabled} active={selected===realIndex} isOver={overId===item.identifier && draggingId!==item.identifier} dropPosition={overId===item.identifier && draggingId!==item.identifier ? dropPosition : null} onSelect={()=>setSelected(realIndex)} onToggle={()=>changeOrder(item.identifier,{enabled:!order.enabled})}/>;
+          return <SortablePromptRow key={item.identifier} id={item.identifier} index={ordered.findIndex(x=>x.prompt.identifier===item.identifier)+1} name={item.name} role={ROLE_NAMES[item.role ?? 'system'] ?? item.role ?? 'SYSTEM'} contentLength={(item.content ?? '').length} marker={!!item.marker} enabled={order.enabled} detached={!!order.__detached} active={selected===realIndex} isOver={overId===item.identifier && draggingId!==item.identifier} dropPosition={overId===item.identifier && draggingId!==item.identifier ? dropPosition : null} onSelect={()=>setSelected(realIndex)} onToggle={()=>toggleOrder(item.identifier,!order.enabled)}/>;
         })}{visible.length === 0 && <div className="empty-list">没有找到匹配条目</div>}</div>
         </SortableContext>
         </DndContext>
@@ -516,7 +608,7 @@ export default function App() {
           <div className="editor-heading"><div className="title-edit"><input aria-label="条目名称" value={prompt.name} onChange={e => changePrompt({ name: e.target.value })}/><span className="role-chip">{ROLE_NAMES[prompt.role ?? 'system'] ?? prompt.role}</span></div><div className="editor-actions"><button className="icon-button" title="上移" onClick={() => move(prompt.identifier, -1)}><ArrowUp size={16}/></button><button className="icon-button" title="下移" onClick={() => move(prompt.identifier, 1)}><ArrowDown size={16}/></button><CustomSelect className="role-picker" ariaLabel="消息角色" value={prompt.role ?? 'system'} options={[{ value: 'system', label: 'System' }, { value: 'user', label: 'User' }, { value: 'assistant', label: 'Assistant' }]} onChange={role => changePrompt({ role })}/></div></div>
           {prompt.marker && <div className="marker-note"><span>◇</span> 这是酒馆内置注入位，正文由角色卡、世界书或聊天记录提供。</div>}
           <div className="editor-tools"><span>正文模式</span><button className={`mode-toggle ${!renderMarkdown?'active':''}`} onClick={()=>setRenderMarkdown(v=>!v)}>{renderMarkdown?'渲染预览':'纯文本编辑'}</button><button className={highlightSyntax?'mode-toggle active':'mode-toggle'} onClick={()=>setHighlightSyntax(v=>!v)}>语法高亮 {highlightSyntax?'开':'关'}</button></div>
-          {renderMarkdown ? <article className="markdown-preview">{renderContent(prompt.content ?? '',true,highlightSyntax)}</article> : <div className={`textarea-wrap ${highlightSyntax?'syntax-enabled':''}`}><pre ref={syntaxLayerRef} className="syntax-layer" aria-hidden="true">{renderContent(prompt.content ?? '',false,highlightSyntax)}<span> </span></pre><div ref={lineRailRef} className="line-rail">{Array.from({length:Math.max(1,(prompt.content ?? '').split('\n').length)},(_,i)=><span key={i}>{String(i+1).padStart(2,'0')}</span>)}</div><textarea ref={textareaRef} spellCheck={false} value={prompt.content ?? ''} onScroll={e=>{if(syntaxLayerRef.current)syntaxLayerRef.current.scrollTop=e.currentTarget.scrollTop;if(lineRailRef.current)lineRailRef.current.scrollTop=e.currentTarget.scrollTop}} onKeyDown={handleEditorKeyDown} onChange={handleEditorChange} placeholder="在这里编写提示词…" aria-label="提示词正文"/>{macroOpen && macroSuggestions.length > 0 && <div className="macro-menu" role="listbox" aria-label="宏补全">{macroSuggestions.map((item,index)=><button type="button" key={item.name} className={index===macroIndex?'selected':''} onMouseDown={event=>event.preventDefault()} onClick={()=>insertMacro(item.name)}><span>{`{{${item.name}}}`}</span><small>{item.description}</small></button>)}</div>}</div>}
+          {renderMarkdown ? <article className="markdown-preview">{renderContent(prompt.content ?? '',true,highlightSyntax)}</article> : <div className={`textarea-wrap ${highlightSyntax?'syntax-enabled':''}`}><pre ref={syntaxLayerRef} className="syntax-layer" aria-hidden="true">{renderContent(prompt.content ?? '',false,highlightSyntax)}<span> </span></pre><div ref={lineRailRef} className="line-rail">{Array.from({length:Math.max(1,(prompt.content ?? '').split('\n').length)},(_,i)=><span key={i}>{String(i+1).padStart(2,'0')}</span>)}</div><textarea ref={textareaRef} spellCheck={false} value={prompt.content ?? ''} onScroll={e=>{if(syntaxLayerRef.current)syntaxLayerRef.current.scrollTop=e.currentTarget.scrollTop;if(lineRailRef.current)lineRailRef.current.scrollTop=e.currentTarget.scrollTop}} onKeyDown={handleEditorKeyDown} onChange={handleEditorChange} placeholder="在这里编写提示词…" aria-label="提示词正文"/>{macroOpen && macroSuggestions.length > 0 && <div className="macro-menu" role="listbox" aria-label="宏补全">{macroSuggestions.map((item,index)=><button type="button" key={item.name} className={index===macroIndex?'selected':''} onMouseDown={event=>event.preventDefault()} onClick={()=>insertMacro(item.insertion ?? item.name)}><span>{`{{${item.insertion ?? item.name}}}`}</span><small>{item.description}</small></button>)}</div>}</div>}
           <footer className="editor-footer"><span><i className="save-dot"/> 自动保存在此浏览器</span><span>{wordCount} 词 <i>·</i> {prompt.content?.length ?? 0} 字符</span><span>Ctrl + Enter 在下方新建</span></footer>
         </> : <div className="empty-editor">从左侧选择一条提示词</div>}
       </section>
@@ -526,7 +618,7 @@ export default function App() {
         {tab === '统计' && <div className="tool-content"><span className="eyebrow">WORKSPACE SNAPSHOT</span><div className="big-stat">{enabledCount}<small> / {ordered.length}</small></div><p className="muted">已启用条目</p><div className="stat-divider"/><div className="stat-line"><span>提示词总量</span><b>{preset.prompts.length}</b></div><div className="stat-line"><span>可编辑正文</span><b>{preset.prompts.filter(p=>!p.marker).length}</b></div><div className="stat-line"><span>预设参数字段</span><b>{Object.keys(preset).length - 2}</b></div><div className="tip-card"><span>✦</span><p>导入后未修改的字段会在导出时完整保留。</p></div></div>}
         {tab === '检查' && <div className="tool-content"><span className="eyebrow">PRESET DIAGNOSTICS</span><h3>{diagnostics.length ? '需要留意' : '预设结构正常'}</h3><p className="muted">检查条目 ID 和顺序引用</p>{diagnostics.length ? diagnostics.map(x=><div className="diag-item" key={x}>{x}</div>) : <div className="check-card"><Check size={17}/> prompts 与 prompt_order 可解析</div>}<div className="tip-card"><span>i</span><p>未知顶层字段与条目字段会随原文件一同导出。</p></div></div>}
         {tab === '搜索' && <div className="tool-content search-tool"><span className="eyebrow">GLOBAL SEARCH</span><h3>查找与替换</h3><label className="tool-input-label">查找<input value={query} onChange={e=>setQuery(e.target.value)} placeholder="名称、正文或正则表达式"/></label><label className="tool-input-label">替换为<input value={replaceText} onChange={e=>setReplaceText(e.target.value)} placeholder="留空表示删除匹配内容"/></label><div className="search-options"><button type="button" className={`mode-toggle ${searchRegex?'active':''}`} onClick={()=>setSearchRegex(value=>!value)}>正则</button><button type="button" className={`mode-toggle ${searchCaseSensitive?'active':''}`} onClick={()=>setSearchCaseSensitive(value=>!value)}>区分大小写</button></div><p className={`muted ${searchRegex && query && !searchPattern ? 'search-error' : ''}`}>{searchRegex && query && !searchPattern ? '正则表达式无效，请检查语法。' : query ? `找到 ${searchResults.length} 处匹配，可点击结果定位到条目。` : '搜索会同时检查条目名称与正文。'}</p><button type="button" className="button primary replace-button" disabled={!query || !searchResults.length} onClick={replaceAllMatches}>批量替换 {searchResults.length ? `(${searchResults.length})` : ''}</button><div className="search-results">{searchResults.slice(0,80).map((result,index)=><button type="button" className="search-result" key={`${result.identifier}-${result.field}-${result.index}-${index}`} onClick={()=>focusSearchResult(result)}><span>{String(index+1).padStart(2,'0')}</span><div><b>{result.name} · {result.field === 'name' ? '名称' : '正文'}</b><small>{result.excerpt}</small></div></button>)}{searchResults.length > 80 && <small className="muted">仅展示前 80 个结果。</small>}{query && !searchResults.length && searchPattern && <div className="empty-list">没有找到匹配内容</div>}</div></div>}
-        {tab === '变量' && <div className="tool-content variable-tool"><span className="eyebrow">MACRO INSPECTOR</span><h3>宏与变量</h3><p className="muted">扫描全部条目中的 <code>{`{{...}}`}</code>，未知名称会优先列出。</p>{variables.length ? <div className="variable-list">{variables.map(row=><button type="button" className={`variable-row ${row.known?'known':''}`} key={row.name} onClick={()=>{const index=preset.prompts.findIndex(item=>item.name===row.sources[0]);if(index>=0)setSelected(index);}}><span className="variable-kind">{row.known?'宏':'未知'}</span><div><b>{`{{${row.name}}}`}</b><small>{row.count} 次 · {row.sources.join('、')}</small></div></button>)}</div> : <div className="empty-list">暂未发现宏或变量</div>}</div>}
+        {tab === '变量' && <div className="tool-content variable-tool"><span className="eyebrow">MACRO INSPECTOR</span><h3>宏与变量</h3><p className="muted">按来源、作用域和读写操作查看。SillyTavern 内置宏、酒馆助手变量与自定义/未知宏会分开标记。</p><input className="variable-filter-input" value={variableQuery} onChange={e=>setVariableQuery(e.target.value)} placeholder="筛选变量名或宏名…"/><div className="variable-filters"><select aria-label="变量来源" value={variableSourceFilter} onChange={e=>setVariableSourceFilter(e.target.value)}><option value="all">全部来源</option><option value="sillytavern">SillyTavern</option><option value="tavern-helper">酒馆助手</option><option value="custom">自定义 / 未知</option></select><select aria-label="变量操作" value={variableOperationFilter} onChange={e=>setVariableOperationFilter(e.target.value)}><option value="all">全部操作</option><option value="get">GET / 读取</option><option value="set">SET / 写入</option><option value="other">更新 / 检查 / 删除</option></select><select aria-label="变量作用域" value={variableScopeFilter} onChange={e=>setVariableScopeFilter(e.target.value)}><option value="all">全部作用域</option><option value="local">local 局部</option><option value="global">global 全局</option><option value="preset">preset 预设</option><option value="character">character 角色卡</option><option value="chat">chat 聊天</option><option value="message">message 楼层</option><option value="context">上下文宏</option><option value="custom">自定义</option></select></div><p className="muted">显示 {filteredVariables.length} / {variables.length} 项；点击位置可跳转到对应条目和正文。</p>{filteredVariables.length ? <div className="variable-list">{filteredVariables.map(row=><article className={`variable-row-card ${row.kind}`} key={row.key}><div className="variable-row-head"><span className={`variable-kind ${row.source}`}>{row.source === 'sillytavern' ? 'ST' : row.source === 'tavern-helper' ? '助手' : '自定义'}</span><b>{`{{${row.name}}}`}</b><small>{row.scope}</small></div><div className="variable-counts"><span>读取 {row.getCount}</span><span>写入 {row.setCount}</span><span>其他 {row.updateCount}</span></div><div className="variable-locations">{row.locations.map((location,index)=><button type="button" key={`${row.key}-${location.index}-${index}`} title={location.expression} onClick={()=>focusVariableLocation(location)}><b>{location.operation === 'get' ? 'GET' : location.operation === 'set' ? 'SET' : location.operation === 'update' ? 'UPDATE' : location.operation === 'macro' ? 'MACRO' : location.operation.toUpperCase()}</b><small>{location.promptName} · 第 {location.line} 行</small></button>)}</div></article>)}</div> : <div className="empty-list">没有符合筛选条件的宏或变量</div>}</div>}
         {tab === '预览' && <div className="tool-content preview-tool"><span className="eyebrow">ASSEMBLED PROMPT</span><h3>角色消息拼装</h3><p className="muted">以下内容是本地模拟：会展开宏，并把世界书、聊天记录注入位替换为测试文本。</p><div className="preview-context"><label>char<input value={previewContext.char} onChange={e=>updatePreviewContext('char',e.target.value)}/></label><label>user<input value={previewContext.user} onChange={e=>updatePreviewContext('user',e.target.value)}/></label><label>persona<input value={previewContext.persona} onChange={e=>updatePreviewContext('persona',e.target.value)}/></label><label>世界书模拟<textarea value={previewContext.world} onChange={e=>updatePreviewContext('world',e.target.value)} rows={2}/></label><label>聊天记录模拟<textarea value={previewContext.chat} onChange={e=>updatePreviewContext('chat',e.target.value)} rows={2}/></label></div><div className="preview-messages">{previewMessages.map(({prompt:item,content},i)=><article className="preview-message" key={item.identifier}><div className="preview-message-head"><span>{String(i+1).padStart(2,'0')}</span><b>{ROLE_NAMES[item.role ?? 'system'] ?? item.role ?? 'SYSTEM'}</b><small>{item.name}</small></div><pre>{content}</pre></article>)}{!previewMessages.length && <div className="empty-list">没有启用的条目</div>}</div></div>}
       </aside>
     </main>
