@@ -159,6 +159,7 @@ type MacroSource = 'sillytavern' | 'tavern-helper';
 type MacroSuggestion = { name: string; description: string; source: MacroSource; category: string; insertion?: string };
 type VariableOperation = 'get' | 'set' | 'update' | 'check' | 'delete' | 'macro' | 'unknown';
 type VariableLocation = { promptIndex: number; promptName: string; line: number; index: number; expression: string; operation: VariableOperation; source: MacroSource | 'custom'; scope: string };
+type ParsedVariable = { name: string; expression: string; operation: VariableOperation; source: MacroSource | 'custom'; scope: string; kind: 'variable' | 'macro' | 'unknown' };
 type VariableRow = { key: string; name: string; source: MacroSource | 'custom'; scope: string; kind: 'variable' | 'macro' | 'unknown'; getCount: number; setCount: number; updateCount: number; locations: VariableLocation[] };
 
 const stMacro = (name: string, description: string, category: string): MacroSuggestion => ({ name, description, source: 'sillytavern', category, insertion: category === 'SillyTavern 变量' ? name + '::' : undefined });
@@ -268,7 +269,7 @@ function extractMacroOccurrences(source: string) {
   return occurrences;
 }
 
-function classifyMacroExpression(expression: string): Omit<VariableLocation, 'promptIndex' | 'promptName' | 'line' | 'index'> {
+function classifyMacroExpression(expression: string): ParsedVariable {
   const clean = expression.trim().replace(/^[#!/]+\s*/, '');
   const shorthand = /^([.$])\s*([A-Za-z][A-Za-z0-9_-]*)(?:\s*(.*))?$/.exec(clean);
   if (shorthand) {
@@ -298,11 +299,11 @@ function variableRows(prompts: Prompt[]): VariableRow[] {
       for (const target of targets) {
         const parsed = classifyMacroExpression(target.expression);
         const key = [parsed.source, parsed.scope, parsed.kind, parsed.name.toLowerCase()].join(':');
-        const row = rows.get(key) ?? { key, name: parsed.name, source: parsed.source, scope: parsed.scope, kind: parsed.kind, getCount: 0, setCount: 0, updateCount: 0, locations: [] };
+        const row: VariableRow = rows.get(key) ?? { key, name: parsed.name, source: parsed.source, scope: parsed.scope, kind: parsed.kind, getCount: 0, setCount: 0, updateCount: 0, locations: [] };
         if (parsed.operation === 'get') row.getCount += 1;
         if (parsed.operation === 'set') row.setCount += 1;
         if (parsed.operation === 'update') row.updateCount += 1;
-        row.locations.push({ ...parsed, promptIndex, promptName: prompt.name, line: source.slice(0, target.index).split('\n').length, index: target.index });
+        row.locations.push({ expression: parsed.expression, operation: parsed.operation, source: parsed.source, scope: parsed.scope, promptIndex, promptName: prompt.name, line: source.slice(0, target.index).split('\n').length, index: target.index });
         rows.set(key, row);
       }
     }
@@ -467,7 +468,6 @@ export default function App() {
     if (location.scope === 'oai_settings') return { ...p, oai_settings: { ...(p.oai_settings as Record<string, unknown>), [location.key]: value } };
     return { ...p, [location.key]: value };
   });
-  const changeOrder = (id: string, patch: Record<string, unknown>) => setPreset(p => ({ ...p, prompt_order: p.prompt_order.map(g => g === activeOrder(p) ? { ...g, order: g.order.map(o => o.identifier === id ? { ...o, ...patch } : o) } : g) }));
   const toggleOrder = (id: string, enabled: boolean) => setPreset(p => {
     const current = activeOrder(p);
     if (!current) return p;
