@@ -271,3 +271,9 @@ select option{background:#f9fcfa;color:#273e38}
 .regex-canvas-body em{color:var(--accent-2,#9a6b7c)}
 .regex-canvas-source{max-height:170px;overflow:auto;margin:0;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--soft);color:var(--muted);font:11px/1.65 'Noto Sans SC',sans-serif;white-space:pre-wrap;overflow-wrap:anywhere}
 @media(max-width:900px){.regex-canvas{min-height:520px}.regex-canvas-body{min-height:260px;padding:20px}.regex-canvas-heading h2{font-size:20px}}
+.regex-tool .regex-editor-grid input,.regex-tool .regex-editor-grid textarea,.regex-canvas-source,.regex-output{font-family:'Noto Sans SC',sans-serif;font-size:12px;line-height:1.75;color:var(--ink);border:1px solid var(--line);border-radius:14px;background:var(--glass-strong);box-shadow:inset 0 0 24px var(--soft);transition:border-color .3s var(--ease),box-shadow .3s var(--ease),background-color .5s var(--ease)}
+.regex-tool .regex-editor-grid input{height:42px;min-height:42px;padding:0 12px;resize:none}
+.regex-tool .regex-editor-grid textarea{padding:12px;resize:vertical}
+.regex-tool .regex-editor-grid input::placeholder,.regex-tool .regex-editor-grid textarea::placeholder{color:var(--muted);opacity:.7}
+.regex-tool .regex-editor-grid input:focus,.regex-tool .regex-editor-grid textarea:focus{outline:0;border-color:var(--accent-bright);box-shadow:0 0 0 3px var(--soft),inset 0 0 24px var(--soft)}
+.regex-canvas-source{width:100%;box-sizing:border-box;min-height:74px;padding:12px 14px;background:var(--glass-strong);color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
