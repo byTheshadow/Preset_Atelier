@@ -171,7 +171,7 @@ const MACRO_CATALOG: MacroSuggestion[] = [
   stMacro('description', '角色描述', '角色卡'), stMacro('personality', '角色性格', '角色卡'), stMacro('scenario', '角色场景', '角色卡'), stMacro('persona', '用户人设描述', '角色卡'),
   stMacro('charPrompt', '角色卡主提示词覆盖', '角色卡'), stMacro('charInstruction', '角色卡后置指令覆盖', '角色卡'), stMacro('charDepthPrompt', '角色卡深度提示词', '角色卡'), stMacro('charCreatorNotes', '角色卡创建者笔记', '角色卡'),
   stMacro('charVersion', '角色卡版本号', '角色卡'), stMacro('mesExamples', '格式化示例对话', '角色卡'), stMacro('mesExamplesRaw', '原始示例对话', '角色卡'), stMacro('charFirstMessage', '角色卡首条消息', '角色卡'), stMacro('original', '原始消息内容', '角色卡'),
-  stMacro('lastMessage', '聊天记录最后一条消息', '聊天记录'), stMacro('lastMessageId', '最后一条消息索引', '聊天记录'), stMacro('lastUserMessage', '最后一条用户消息', '聊天记录'), stMacro('lastCharMessage', '最后一条角色消息', '聊天记录'),
+  stMacro('lastMessage', '当前模拟上下文的最后一条消息', '聊天记录'), stMacro('lastMessageId', '最后一条消息索引', '聊天记录'), stMacro('lastUserMessage', '当前模拟发送的最后一条用户消息', '聊天记录'), stMacro('lastCharMessage', '最后一条角色消息', '聊天记录'),
   stMacro('firstIncludedMessageId', '当前上下文的首条消息索引', '聊天记录'), stMacro('firstDisplayedMessageId', '当前显示区域的首条消息索引', '聊天记录'), stMacro('lastSwipeId', '最后一条消息的最后 swipe', '聊天记录'), stMacro('currentSwipeId', '当前 swipe 索引', '聊天记录'), stMacro('allChatRange', '完整聊天范围', '聊天记录'), stMacro('summary', '最新聊天摘要', '聊天记录'),
   stMacro('time', '当前本地时间', '时间'), stMacro('date', '当前本地日期', '时间'), stMacro('weekday', '当前星期', '时间'), stMacro('isotime', 'HH:mm 时间', '时间'), stMacro('isodate', 'YYYY-MM-DD 日期', '时间'), stMacro('datetimeformat', '按格式输出日期时间', '时间'), stMacro('idleDuration', '距上一条用户消息的时长', '时间'),
   stMacro('getvar', '读取局部变量', 'SillyTavern 变量'), stMacro('setvar', '写入局部变量', 'SillyTavern 变量'), stMacro('addvar', '累加或拼接局部变量', 'SillyTavern 变量'), stMacro('incvar', '局部变量加一', 'SillyTavern 变量'), stMacro('decvar', '局部变量减一', 'SillyTavern 变量'), stMacro('hasvar', '检查局部变量是否存在', 'SillyTavern 变量'), stMacro('deletevar', '删除局部变量', 'SillyTavern 变量'),
@@ -217,7 +217,7 @@ function applyRegexScript(input: string, findRegex: string, replaceString: strin
   const trims = trimString.split('\n').map(item => item.trim()).filter(Boolean);
   const captureCount = Math.max(0, pattern.source.match(/\((?!\?)/g)?.length ?? 0);
   let matchCount = 0;
-  const output = input.replace(pattern, (...args: unknown[]) => {
+  const output = expandMacros(input, previewContext).replace(pattern, (...args: unknown[]) => {
     const matched = String(args[0] ?? '');
     const captures = args.slice(1, captureCount + 1).map(value => String(value ?? ''));
     const trimmedMatch = trims.reduce((value, trim) => value.replaceAll(trim, ''), matched);
@@ -265,14 +265,35 @@ function makeSearchResults(prompts: Prompt[], query: string, regex: boolean, cas
 
 function expandMacros(source: string, context: PreviewContext) {
   const values: Record<string, string> = {
-    char: context.char, user: context.user, persona: context.persona, description: context.persona,
+    char: context.char, user: context.user, persona: context.persona,
     scenario: context.world, world: context.world, chat: context.chat, chathistory: context.chat,
-    lastmessage: context.chat, system: '系统上下文（模拟）',
+    lastmessage: context.userMessage || context.chat, lastusermessage: context.userMessage,
+    lastcharmessage: '〔最近角色消息未提供〕', lastmessageid: '模拟-1',
+    firstincludedmessageid: '0', firstdisplayedmessageid: '0', lastswipeid: '1', currentswipeid: '1',
+    allchatrange: '0-模拟-1', summary: '〔暂无聊天摘要〕', system: '系统上下文（模拟）',
+    description: '〔角色描述未提供〕', personality: '〔角色性格未提供〕',
   };
   return source.replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (_, rawName: string) => {
-    const name = rawName.trim();
-    const key = name.toLowerCase();
-    return key in values && values[key] ? values[key] : `〔未解析宏：${name}〕`;
+    const expression = rawName.trim();
+    const sections = expression.split('::');
+    const head = sections.shift()?.trim() ?? '';
+    const headParts = head.split(/\s+/).filter(Boolean);
+    const key = (headParts.shift() ?? '').toLowerCase();
+    const args = [...headParts, ...sections].map(item => item.trim());
+    if (['getvar', 'getglobalvar', 'get_global_variable', 'get_preset_variable', 'get_character_variable', 'get_chat_variable', 'get_message_variable'].includes(key)) {
+      return '〔' + key + '：' + (args[0] || '未命名') + ' 未提供预览值〕';
+    }
+    if (['setvar', 'setglobalvar'].includes(key)) return args[1] ?? '';
+    if (key === 'newline') return '\n';
+    if (key === 'space') return ' ';
+    if (key === 'noop') return '';
+    if (key === 'trim') return args.join(' ').trim();
+    if (key === 'reverse') return args.join(' ').split('').reverse().join('');
+    if (key === 'random' || key === 'pick') return args[0] ?? ('〔' + key + '：没有候选值〕');
+    if (key === 'input') return '〔当前输入框未提供〕';
+    if (key in values) return values[key] || ('〔' + key + '：预览值为空〕');
+    if (KNOWN_MACROS.has(key)) return '〔' + key + '：预览上下文未提供〕';
+    return '〔未解析宏：' + expression + '〕';
   });
 }
 
@@ -466,7 +487,8 @@ export default function App() {
       const result = applyRegexScript(regexInput, regexFind, regexReplace, regexTrim, regexMacroMode, previewContext);
       return { ...result, html: sanitizePreviewHtml(result.output), error: '' };
     } catch (error) {
-      return { output: regexInput, matchCount: 0, pattern: '', html: sanitizePreviewHtml(regexInput), error: error instanceof Error ? error.message : '正则表达式无效' };
+      const expandedInput = expandMacros(regexInput, previewContext);
+      return { output: expandedInput, matchCount: 0, pattern: '', html: sanitizePreviewHtml(expandedInput), error: error instanceof Error ? error.message : '正则表达式无效' };
     }
   }, [regexFind, regexReplace, regexInput, regexTrim, regexMacroMode, previewContext]);
   const enabledCount = ordered.filter(x => x.order.enabled).length;
@@ -493,6 +515,12 @@ export default function App() {
     window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey);
   }, []);
   const notify = (message: string) => { setToast(message); window.setTimeout(() => setToast(''), 2200); };
+  const syncEditorScroll = (source: HTMLElement) => {
+    const scrollTop = source.scrollTop;
+    if (source !== textareaRef.current && textareaRef.current) textareaRef.current.scrollTop = scrollTop;
+    if (source !== lineRailRef.current && lineRailRef.current) lineRailRef.current.scrollTop = scrollTop;
+    if (source !== syntaxLayerRef.current && syntaxLayerRef.current) syntaxLayerRef.current.scrollTop = scrollTop;
+  };
   const handleEditorChange = (event: ChangeEvent<HTMLTextAreaElement>) => {
     const value = event.currentTarget.value;
     changePrompt({ content: value });
@@ -702,7 +730,7 @@ export default function App() {
           <div className="editor-heading"><div className="title-edit"><input aria-label="条目名称" value={prompt.name} onChange={e => changePrompt({ name: e.target.value })}/><span className="role-chip">{ROLE_NAMES[prompt.role ?? 'system'] ?? prompt.role}</span></div><div className="editor-actions"><button className="icon-button" title="上移" onClick={() => move(prompt.identifier, -1)}><ArrowUp size={16}/></button><button className="icon-button" title="下移" onClick={() => move(prompt.identifier, 1)}><ArrowDown size={16}/></button><CustomSelect className="role-picker" ariaLabel="消息角色" value={prompt.role ?? 'system'} options={[{ value: 'system', label: 'System' }, { value: 'user', label: 'User' }, { value: 'assistant', label: 'Assistant' }]} onChange={role => changePrompt({ role })}/></div></div>
           {prompt.marker && <div className="marker-note"><span>◇</span> 这是酒馆内置注入位，正文由角色卡、世界书或聊天记录提供。</div>}
           <div className="editor-tools"><span>正文模式</span><button className={`mode-toggle ${!renderMarkdown?'active':''}`} onClick={()=>setRenderMarkdown(v=>!v)}>{renderMarkdown?'渲染预览':'纯文本编辑'}</button><button className={highlightSyntax?'mode-toggle active':'mode-toggle'} onClick={()=>setHighlightSyntax(v=>!v)}>语法高亮 {highlightSyntax?'开':'关'}</button></div>
-          {renderMarkdown ? <article className="markdown-preview">{renderContent(prompt.content ?? '',true,highlightSyntax)}</article> : <div className={`textarea-wrap ${highlightSyntax?'syntax-enabled':''}`}><pre ref={syntaxLayerRef} className="syntax-layer" aria-hidden="true">{renderContent(prompt.content ?? '',false,highlightSyntax)}<span> </span></pre><div ref={lineRailRef} className="line-rail">{Array.from({length:Math.max(1,(prompt.content ?? '').split('\n').length)},(_,i)=><span key={i}>{String(i+1).padStart(2,'0')}</span>)}</div><textarea ref={textareaRef} spellCheck={false} value={prompt.content ?? ''} onScroll={e=>{if(syntaxLayerRef.current)syntaxLayerRef.current.scrollTop=e.currentTarget.scrollTop;if(lineRailRef.current)lineRailRef.current.scrollTop=e.currentTarget.scrollTop}} onKeyDown={handleEditorKeyDown} onChange={handleEditorChange} placeholder="在这里编写提示词…" aria-label="提示词正文"/>{macroOpen && macroSuggestions.length > 0 && <div className="macro-menu" role="listbox" aria-label="宏补全">{macroSuggestions.map((item,index)=><button type="button" key={item.name} className={index===macroIndex?'selected':''} onMouseDown={event=>event.preventDefault()} onClick={()=>insertMacro(item.insertion ?? item.name)}><span>{macroMode === 'variable' ? item.name : `{{${item.insertion ?? item.name}}}`}</span><small>{item.description}</small></button>)}</div>}</div>}
+          {renderMarkdown ? <article className="markdown-preview">{renderContent(prompt.content ?? '',true,highlightSyntax)}</article> : <div className={`textarea-wrap ${highlightSyntax?'syntax-enabled':''}`}><pre ref={syntaxLayerRef} className="syntax-layer" aria-hidden="true">{renderContent(prompt.content ?? '',false,highlightSyntax)}<span> </span></pre><div ref={lineRailRef} className="line-rail" onScroll={e=>syncEditorScroll(e.currentTarget)}>{Array.from({length:Math.max(1,(prompt.content ?? '').split('\n').length)},(_,i)=><span key={i}>{String(i+1).padStart(2,'0')}</span>)}</div><textarea ref={textareaRef} spellCheck={false} value={prompt.content ?? ''} onScroll={e=>syncEditorScroll(e.currentTarget)} onKeyDown={handleEditorKeyDown} onChange={handleEditorChange} placeholder="在这里编写提示词…" aria-label="提示词正文"/>{macroOpen && macroSuggestions.length > 0 && <div className="macro-menu" role="listbox" aria-label="宏补全">{macroSuggestions.map((item,index)=><button type="button" key={item.name} className={index===macroIndex?'selected':''} onMouseDown={event=>event.preventDefault()} onClick={()=>insertMacro(item.insertion ?? item.name)}><span>{macroMode === 'variable' ? item.name : `{{${item.insertion ?? item.name}}}`}</span><small>{item.description}</small></button>)}</div>}</div>}
           <footer className="editor-footer"><span><i className="save-dot"/> 自动保存在此浏览器</span><span>{wordCount} 词 <i>·</i> {prompt.content?.length ?? 0} 字符</span><span>Ctrl + Enter 在下方新建</span></footer>
         </> : <div className="empty-editor">从左侧选择一条提示词</div>}
       </section>
@@ -713,7 +741,7 @@ export default function App() {
         {tab === '检查' && <div className="tool-content"><span className="eyebrow">PRESET DIAGNOSTICS</span><h3>{diagnostics.length ? '需要留意' : '预设结构正常'}</h3><p className="muted">检查条目 ID 和顺序引用</p>{diagnostics.length ? diagnostics.map(x=><div className="diag-item" key={x}>{x}</div>) : <div className="check-card"><Check size={17}/> prompts 与 prompt_order 可解析</div>}<div className="tip-card"><span>i</span><p>未知顶层字段与条目字段会随原文件一同导出。</p></div></div>}
         {tab === '搜索' && <div className="tool-content search-tool"><span className="eyebrow">GLOBAL SEARCH</span><h3>查找与替换</h3><label className="tool-input-label">查找<input value={query} onChange={e=>setQuery(e.target.value)} placeholder="名称、正文或正则表达式"/></label><label className="tool-input-label">替换为<input value={replaceText} onChange={e=>setReplaceText(e.target.value)} placeholder="留空表示删除匹配内容"/></label><div className="search-options"><button type="button" className={`mode-toggle ${searchRegex?'active':''}`} onClick={()=>setSearchRegex(value=>!value)}>正则</button><button type="button" className={`mode-toggle ${searchCaseSensitive?'active':''}`} onClick={()=>setSearchCaseSensitive(value=>!value)}>区分大小写</button></div><p className={`muted ${searchRegex && query && !searchPattern ? 'search-error' : ''}`}>{searchRegex && query && !searchPattern ? '正则表达式无效，请检查语法。' : query ? `找到 ${searchResults.length} 处匹配，可点击结果定位到条目。` : '搜索会同时检查条目名称与正文。'}</p><button type="button" className="button primary replace-button" disabled={!query || !searchResults.length} onClick={replaceAllMatches}>批量替换 {searchResults.length ? `(${searchResults.length})` : ''}</button><div className="search-results">{searchResults.slice(0,80).map((result,index)=><button type="button" className="search-result" key={`${result.identifier}-${result.field}-${result.index}-${index}`} onClick={()=>focusSearchResult(result)}><span>{String(index+1).padStart(2,'0')}</span><div><b>{result.name} · {result.field === 'name' ? '名称' : '正文'}</b><small>{result.excerpt}</small></div></button>)}{searchResults.length > 80 && <small className="muted">仅展示前 80 个结果。</small>}{query && !searchResults.length && searchPattern && <div className="empty-list">没有找到匹配内容</div>}</div></div>}
         {tab === '变量' && <div className="tool-content variable-tool"><span className="eyebrow">MACRO INSPECTOR</span><h3>宏与变量</h3><p className="muted">按来源、作用域和读写操作查看。SillyTavern 内置宏、酒馆助手变量与自定义/未知宏会分开标记。</p><input className="variable-filter-input" value={variableQuery} onChange={e=>setVariableQuery(e.target.value)} placeholder="筛选变量名或宏名…"/><div className="variable-filters"><CustomSelect className="variable-filter-select" ariaLabel="变量来源" value={variableSourceFilter} options={[{value:'all',label:'全部来源'},{value:'sillytavern',label:'SillyTavern'},{value:'tavern-helper',label:'酒馆助手'},{value:'custom',label:'自定义 / 未知'}]} onChange={setVariableSourceFilter}/><CustomSelect className="variable-filter-select" ariaLabel="变量操作" value={variableOperationFilter} options={[{value:'all',label:'全部操作'},{value:'get',label:'GET / 读取'},{value:'set',label:'SET / 写入'},{value:'other',label:'更新 / 检查 / 删除'}]} onChange={setVariableOperationFilter}/><CustomSelect className="variable-filter-select scope-select" ariaLabel="变量作用域" value={variableScopeFilter} options={[{value:'all',label:'全部作用域'},{value:'local',label:'local 局部'},{value:'global',label:'global 全局'},{value:'preset',label:'preset 预设'},{value:'character',label:'character 角色卡'},{value:'chat',label:'chat 聊天'},{value:'message',label:'message 楼层'},{value:'context',label:'上下文宏'},{value:'custom',label:'自定义'}]} onChange={setVariableScopeFilter}/></div><p className="muted">显示 {filteredVariables.length} / {variables.length} 项；点击位置可跳转到对应条目和正文。</p>{filteredVariables.length ? <div className="variable-list">{filteredVariables.map(row=><article className={`variable-row-card ${row.kind}`} key={row.key}><div className="variable-row-head"><span className={`variable-kind ${row.source}`}>{row.source === 'sillytavern' ? 'ST' : row.source === 'tavern-helper' ? '助手' : '自定义'}</span><b>{`{{${row.name}}}`}</b><small>{row.scope}</small></div><div className="variable-counts"><span>读取 {row.getCount}</span><span>写入 {row.setCount}</span><span>其他 {row.updateCount}</span></div><div className="variable-locations">{row.locations.map((location,index)=><button type="button" key={`${row.key}-${location.index}-${index}`} title={location.expression} onClick={()=>focusVariableLocation(location)}><b>{location.operation === 'get' ? 'GET' : location.operation === 'set' ? 'SET' : location.operation === 'update' ? 'UPDATE' : location.operation === 'macro' ? 'MACRO' : location.operation.toUpperCase()}</b><small>{location.promptName} · 第 {location.line} 行</small></button>)}</div></article>)}</div> : <div className="empty-list">没有符合筛选条件的宏或变量</div>}</div>}
-        {tab === '预览' && <div className="tool-content preview-tool"><span className="eyebrow">ASSEMBLED PROMPT</span><h3>User 消息后的完整上下文</h3><p className="muted">输入一条 User 消息后，下面会按当前 prompt_order 模拟 SillyTavern 的消息拼装；后置指令会显示在 User 消息之后。这里只做本地预览，不会真的发送请求。</p><div className="preview-context"><label>char<input value={previewContext.char} onChange={e=>updatePreviewContext('char',e.target.value)}/></label><label>user<input value={previewContext.user} onChange={e=>updatePreviewContext('user',e.target.value)}/></label><label>persona<input value={previewContext.persona} onChange={e=>updatePreviewContext('persona',e.target.value)}/></label><label>世界书模拟<textarea value={previewContext.world} onChange={e=>updatePreviewContext('world',e.target.value)} rows={2}/></label><label>聊天记录模拟<textarea value={previewContext.chat} onChange={e=>updatePreviewContext('chat',e.target.value)} rows={2}/></label><label className="preview-user-input">模拟发送的 User 消息<textarea value={previewContext.userMessage} onChange={e=>updatePreviewContext('userMessage',e.target.value)} rows={3}/></label></div><div className="preview-messages">{previewMessages.map((message,i)=><article className={`preview-message ${message.source === 'user' ? 'preview-user-message' : ''}`} key={`${message.identifier}-${i}`}><div className="preview-message-head"><span>{String(i+1).padStart(2,'0')}</span><b>{message.role === 'chat' ? 'CHAT HISTORY' : message.role === 'user' ? 'USER' : ROLE_NAMES[message.role] ?? message.role.toUpperCase()}</b><small>{message.name}</small></div><pre>{message.content}</pre></article>)}{!previewMessages.length && <div className="empty-list">没有启用的条目</div>}</div></div>}
+        {tab === '预览' && <div className="tool-content preview-tool"><span className="eyebrow">ASSEMBLED PROMPT</span><h3>User 消息后的完整上下文</h3><p className="muted">输入一条 User 消息后，下面会按当前 prompt_order 模拟 SillyTavern 的消息拼装；后置指令会显示在 User 消息之后。{{lastUserMessage}} 与 {{lastMessage}} 会解析为这条模拟消息。这里只做本地预览，不会真的发送请求。</p><div className="preview-context"><label>char<input value={previewContext.char} onChange={e=>updatePreviewContext('char',e.target.value)}/></label><label>user<input value={previewContext.user} onChange={e=>updatePreviewContext('user',e.target.value)}/></label><label>persona<input value={previewContext.persona} onChange={e=>updatePreviewContext('persona',e.target.value)}/></label><label>世界书模拟<textarea value={previewContext.world} onChange={e=>updatePreviewContext('world',e.target.value)} rows={2}/></label><label>聊天记录模拟<textarea value={previewContext.chat} onChange={e=>updatePreviewContext('chat',e.target.value)} rows={2}/></label><label className="preview-user-input">模拟发送的 User 消息<textarea value={previewContext.userMessage} onChange={e=>updatePreviewContext('userMessage',e.target.value)} rows={3}/></label></div><div className="preview-messages">{previewMessages.map((message,i)=><article className={`preview-message ${message.source === 'user' ? 'preview-user-message' : ''}`} key={`${message.identifier}-${i}`}><div className="preview-message-head"><span>{String(i+1).padStart(2,'0')}</span><b>{message.role === 'chat' ? 'CHAT HISTORY' : message.role === 'user' ? 'USER' : ROLE_NAMES[message.role] ?? message.role.toUpperCase()}</b><small>{message.name}</small></div><pre>{message.content}</pre></article>)}{!previewMessages.length && <div className="empty-list">没有启用的条目</div>}</div></div>}
       </aside>
     </main>
     {toast && <div className="toast"><Check size={15}/>{toast}</div>}

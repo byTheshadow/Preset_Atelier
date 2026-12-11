@@ -245,3 +245,15 @@ select option{background:#f9fcfa;color:#273e38}
 .regex-rendered strong{font-weight:700;color:var(--accent)}
 .regex-rendered em{color:var(--accent-2,#9a6b7c)}
 @media(max-width:900px){.tools-panel>.tabs{grid-template-columns:repeat(6,minmax(48px,1fr))}.regex-editor-grid,.regex-preview-grid{grid-template-columns:1fr}.regex-options{grid-template-columns:1fr}}
+@media(min-width:1161px){.workspace:has(.regex-tool){grid-template-columns:minmax(285px,330px) minmax(420px,1fr) minmax(430px,520px)}}
+@media(max-width:1160px) and (min-width:901px){.workspace:has(.regex-tool){grid-template-columns:minmax(230px,260px) minmax(0,1fr) minmax(340px,390px)}}
+.workspace:has(.regex-tool) .tools-panel{overflow-y:auto}
+.regex-tool{max-height:100%;overflow-y:auto;padding-right:13px}
+.regex-tool .regex-editor-grid{grid-template-columns:minmax(300px,1.3fr) minmax(240px,1fr);align-items:start}
+.regex-tool .regex-editor-grid>label:first-child textarea{min-height:240px;max-height:calc(100vh - 360px);overflow-y:auto;resize:vertical;padding:13px 14px;border:1px solid var(--line);border-radius:14px;background:var(--glass-strong);box-shadow:inset 0 0 24px var(--soft);font-size:12px;line-height:1.7}
+.regex-tool .regex-editor-grid input,.regex-tool .regex-editor-grid textarea{border:1px solid var(--line);border-radius:12px;background:var(--glass-strong);padding:10px 11px;color:var(--ink);resize:vertical}
+.regex-tool .regex-editor-grid input:focus,.regex-tool .regex-editor-grid textarea:focus{border-color:color-mix(in srgb,var(--accent) 60%,var(--line));box-shadow:0 0 0 3px var(--soft)}
+.regex-tool .regex-editor-grid>div{gap:12px}
+.line-rail{overflow-y:auto;overflow-x:hidden;scrollbar-width:thin}
+.line-rail::-webkit-scrollbar{display:block;width:8px}
+@media(max-width:900px){.regex-tool{max-height:none;overflow:visible;padding-right:0}.regex-tool .regex-editor-grid{grid-template-columns:1fr}.regex-tool .regex-editor-grid>label:first-child textarea{max-height:42vh;min-height:180px}}
