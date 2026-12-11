@@ -1,16 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300" width="300" height="300" preserveAspectRatio="xMidYMid meet">
   <defs>
-    <radialGradient id="grape" cx=".28" cy=".24" r=".9"><stop stop-color="#fff" stop-opacity=".98"/><stop offset=".38" stop-color="#d8efb8" stop-opacity=".95"/><stop offset="1" stop-color="#65a968" stop-opacity=".82"/></radialGradient>
+    <radialGradient id="disc" cx="28%" cy="22%" r="88%"><stop stop-color="#fff" stop-opacity=".98"/><stop offset=".4" stop-color="#ddf2c4" stop-opacity=".95"/><stop offset="1" stop-color="#63a96a" stop-opacity=".84"/></radialGradient>
     <filter id="glow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="9"/></filter>
   </defs>
-  <circle cx="150" cy="150" r="119" fill="#79bd74" opacity=".15" filter="url(#glow)"/>
-  <circle cx="150" cy="150" r="112" fill="#d6ebc7" fill-opacity=".26" stroke="#fff" stroke-opacity=".74" stroke-width="3"/>
-  <g fill="url(#grape)" stroke="#57945f" stroke-opacity=".45" stroke-width="2">
-    <circle cx="150" cy="93" r="33"/><circle cx="190" cy="116" r="33"/>
-    <circle cx="190" cy="162" r="33"/><circle cx="150" cy="185" r="33"/>
-    <circle cx="110" cy="162" r="33"/><circle cx="110" cy="116" r="33"/>
-  </g>
-  <g fill="#fff" opacity=".78"><circle cx="141" cy="83" r="5"/><circle cx="181" cy="106" r="5"/><circle cx="181" cy="152" r="5"/><circle cx="141" cy="175" r="5"/><circle cx="101" cy="152" r="5"/><circle cx="101" cy="106" r="5"/></g>
-  <circle cx="150" cy="139" r="7" fill="#f4f7d7" opacity=".78"/>
+  <circle cx="150" cy="150" r="119" fill="#79bd74" opacity=".16" filter="url(#glow)"/>
+  <circle cx="150" cy="150" r="112" fill="#d7edc9" fill-opacity=".28" stroke="#fff" stroke-opacity=".78" stroke-width="3"/>
+  <circle cx="150" cy="150" r="101" fill="url(#disc)" stroke="#4f925d" stroke-opacity=".4" stroke-width="2"/>
+  <g fill="none" stroke="#f7fff0" stroke-opacity=".46" stroke-width="2"><path d="M150 50V250"/><path d="M50 150H250"/><path d="m79 79 142 142"/><path d="m221 79-142 142"/></g>
+  <g fill="#a9d98e" fill-opacity=".7" stroke="#4f925d" stroke-opacity=".45" stroke-width="2"><ellipse cx="150" cy="87" rx="22" ry="30"/><ellipse cx="196" cy="111" rx="30" ry="22"/><ellipse cx="196" cy="189" rx="30" ry="22"/><ellipse cx="150" cy="213" rx="22" ry="30"/><ellipse cx="104" cy="189" rx="30" ry="22"/><ellipse cx="104" cy="111" rx="30" ry="22"/></g>
+  <g fill="#fff" opacity=".72"><circle cx="143" cy="78" r="4"/><circle cx="185" cy="103" r="4"/><circle cx="185" cy="181" r="4"/><circle cx="143" cy="203" r="4"/><circle cx="93" cy="181" r="4"/><circle cx="93" cy="103" r="4"/></g>
+  <circle cx="150" cy="150" r="15" fill="#f4f7d7" fill-opacity=".86" stroke="#fff" stroke-opacity=".8" stroke-width="2"/>
   <circle cx="150" cy="150" r="105" fill="none" stroke="#fff" stroke-opacity=".58" stroke-width="2"/>
 </svg>

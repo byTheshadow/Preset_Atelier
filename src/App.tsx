@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { ArrowDown, ArrowUp, Check, ChevronDown, Command, FileDown, FileUp, Grip, Plus, Search, ShieldCheck, Trash2, WandSparkles, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, ChevronDown, CloudRain, Command, FileDown, FileUp, Flame, Grip, Plus, Search, ShieldCheck, Snowflake, Sun, Trash2, WandSparkles, X } from 'lucide-react';
 import { DndContext, MeasuringStrategy, PointerSensor, closestCenter, pointerWithin, useSensor, useSensors, type CollisionDetection, type DragEndEvent, type DragMoveEvent, type DragOverEvent } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
@@ -8,9 +8,13 @@ import { activeOrder, parsePreset, starterPreset, type OrderItem, type Preset, t
 const THEMES = [
   { id: 'island', label: '蓝莓', emoji: '●', motif: '蓝莓切片' }, { id: 'citrus', label: '柑橘', emoji: '✳', motif: '柑橘切片' },
   { id: 'violet', label: '紫雾', emoji: '✧', motif: '漂浮水母' }, { id: 'berry', label: '莓果', emoji: '✿', motif: '花朵切片' },
-  { id: 'grape', label: '绿葡萄', emoji: '❉', motif: '绿葡萄串' },
+  { id: 'grape', label: '绿葡萄', emoji: '❉', motif: '绿葡萄切片' },
 ];
 const MOTIF_SRC: Record<string, string> = { island: 'xray-berry.svg', citrus: 'xray-citrus.svg', violet: 'xray-jellyfish.svg', berry: 'xray-flower.svg', grape: 'xray-grape.svg' };
+type Ambience = 'clear' | 'rain' | 'snow' | 'candle';
+const AMBIENCE_OPTIONS: { id: Ambience; label: string }[] = [
+  { id: 'clear', label: '清风' }, { id: 'rain', label: '下雨' }, { id: 'snow', label: '下雪' }, { id: 'candle', label: '烛火' },
+];
 const pointerFirstCollision: CollisionDetection = args => {
   const pointerHits = pointerWithin(args).filter(hit => hit.id !== args.active.id);
   if (pointerHits.length) return pointerHits;
@@ -153,6 +157,7 @@ export default function App() {
   });
   const [selected, setSelected] = useState(0);
   const [theme, setTheme] = useState(() => localStorage.getItem('atelier-theme') || 'island');
+  const [ambience, setAmbience] = useState<Ambience>(() => (localStorage.getItem('atelier-ambience') as Ambience) || 'clear');
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState('统计');
   const [toast, setToast] = useState('');
@@ -198,6 +203,7 @@ export default function App() {
     });
   }, [preset, fileName]);
   useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem('atelier-theme', theme); }, [theme]);
+  useEffect(() => { localStorage.setItem('atelier-ambience', ambience); }, [ambience]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); document.getElementById('global-search')?.focus(); }
@@ -206,6 +212,12 @@ export default function App() {
     window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey);
   }, []);
   const notify = (message: string) => { setToast(message); window.setTimeout(() => setToast(''), 2200); };
+  const changeTheme = (nextTheme: string) => {
+    if (nextTheme === theme) return;
+    document.documentElement.classList.add('theme-changing');
+    setTheme(nextTheme);
+    window.setTimeout(() => document.documentElement.classList.remove('theme-changing'), 900);
+  };
   const changePrompt = (patch: Record<string, unknown>) => setPreset(p => ({ ...p, prompts: p.prompts.map((item, i) => i === selected ? { ...item, ...patch } : item) }));
   const changeOrder = (id: string, patch: Record<string, unknown>) => setPreset(p => ({ ...p, prompt_order: p.prompt_order.map(g => g === activeOrder(p) ? { ...g, order: g.order.map(o => o.identifier === id ? { ...o, ...patch } : o) } : g) }));
   const move = (id: string, direction: -1 | 1) => setPreset(p => ({ ...p, prompt_order: p.prompt_order.map(g => {
@@ -302,15 +314,22 @@ export default function App() {
     return issues;
   }, [preset, group]);
 
-  return <div className="app-shell" style={{ '--motif-art': `url("${import.meta.env.BASE_URL}${MOTIF_SRC[theme] ?? MOTIF_SRC.island}")` } as CSSProperties}>
+  const particles = Array.from({ length: ambience === 'snow' ? 26 : 20 }, (_, index) => index);
+  return <div className={`app-shell ambience-${ambience}`} style={{ '--motif-art': `url("${import.meta.env.BASE_URL}${MOTIF_SRC[theme] ?? MOTIF_SRC.island}")` } as CSSProperties}>
     <div className="glow glow-a"/><div className="glow glow-b"/><div className="grain"/>
+    <div className="atmosphere" aria-hidden="true">
+      {ambience === 'rain' && <div className="rain-field">{particles.map(index => <i key={index} style={{ '--particle': index } as CSSProperties}/>)}</div>}
+      {ambience === 'snow' && <div className="snow-field">{particles.map(index => <i key={index} style={{ '--particle': index } as CSSProperties}/>)}</div>}
+      {ambience === 'candle' && <div className="candle-glow"><span className="candle-flame"/><span className="candle-wick"/></div>}
+    </div>
     <header className="topbar">
       <div className="brand"><div className="brand-mark"><WandSparkles size={18}/></div><div><div className="brand-name">PRESET ATELIER <span>✳</span></div><div className="brand-sub">预设工坊 <i>·</i> {fileName}</div></div></div>
       <div className="top-actions">
         <CustomSelect className="preset-picker" ariaLabel="选择预设" value={fileName} options={[...new Set([...library.map(item => item.name), fileName])].map(name => ({ value: name, label: name }))} onChange={name => { const record = library.find(item => item.name === name); if (record) { setPreset(record.data); setFileName(record.name); setSelected(0); } }}/>
         <button className="icon-button preset-delete" type="button" aria-label={library.length > 1 ? `删除预设 ${fileName}` : '至少保留一个预设，无法删除'} title={library.length > 1 ? '删除当前预设' : '至少保留一个预设'} disabled={library.length <= 1} onClick={() => setConfirmDelete(true)}><Trash2 size={16}/></button>
         <button className="button subtle" onClick={addPreset}><Plus size={15}/> 新预设</button>
-        <div className="theme-switch" aria-label="主题切换">{THEMES.map(t => <button key={t.id} title={`${t.label}主题 · ${t.motif}`} className={theme === t.id ? 'theme-dot selected' : 'theme-dot'} onClick={() => setTheme(t.id)}>{t.emoji}</button>)}</div>
+        <div className="theme-switch" aria-label="主题切换">{THEMES.map(t => <button key={t.id} title={`${t.label}主题 · ${t.motif}`} className={theme === t.id ? 'theme-dot selected' : 'theme-dot'} onClick={() => changeTheme(t.id)}>{t.emoji}</button>)}</div>
+        <div className="ambience-switch" aria-label="氛围效果">{AMBIENCE_OPTIONS.map(option => { const Icon = option.id === 'rain' ? CloudRain : option.id === 'snow' ? Snowflake : option.id === 'candle' ? Flame : Sun; return <button key={option.id} type="button" title={option.label} aria-label={option.label} className={ambience === option.id ? 'ambience-dot selected' : 'ambience-dot'} onClick={() => setAmbience(option.id)}><Icon size={15}/></button>; })}</div>
         <button className="button subtle" onClick={() => fileRef.current?.click()}><FileUp size={16}/> 导入</button>
         <button className="button primary" onClick={exportFile}><FileDown size={16}/> 导出预设</button>
         <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={e => importFile(e.target.files?.[0])}/>

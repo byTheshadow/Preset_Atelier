@@ -120,3 +120,27 @@ select option{background:#f9fcfa;color:#273e38}
 .drop-indicator span{height:3px;flex:1;border-radius:999px;background:var(--accent-bright);box-shadow:0 0 0 1px rgba(255,255,255,.7),0 0 14px var(--accent-bright)}
 .drop-indicator b{padding:4px 9px;border:1px solid color-mix(in srgb,var(--accent-bright) 55%,white);border-radius:999px;background:var(--glass-strong);color:var(--accent);font-size:10px;font-weight:600;letter-spacing:.05em;white-space:nowrap;box-shadow:0 8px 18px -14px var(--accent)}
 .dragging{opacity:1!important;z-index:10;outline:1px dashed color-mix(in srgb,var(--accent-bright) 65%,white);outline-offset:-3px;box-shadow:0 18px 38px -24px var(--accent),inset 0 0 0 1px rgba(255,255,255,.95)!important}
+
+/* Atmosphere controls and gentle theme transitions. */
+.app-shell,.panel,.theme-switch,.custom-select-trigger,.custom-select-menu,.searchbox,.textarea-wrap,.tools-panel,.berry-decoration,.ambience-switch{transition:background-color 1s var(--ease),border-color 1s var(--ease),color 1s var(--ease),box-shadow 1s var(--ease),filter 1s var(--ease)}
+.berry-decoration img{transform-origin:center;animation:motifFloat 12s ease-in-out infinite alternate}
+.theme-changing .berry-decoration img{animation:motifFloat .9s ease-in-out both}
+.ambience-switch{height:42px;display:flex;align-items:center;gap:2px;padding:4px 6px;border:1px solid var(--line);border-radius:99px;background:var(--glass);backdrop-filter:blur(18px)}
+.ambience-dot{display:grid;place-items:center;width:30px;height:30px;border:0;border-radius:50%;background:transparent;color:var(--muted);transition:all .35s var(--ease)}
+.ambience-dot:hover{transform:translateY(-2px);color:var(--accent)}
+.ambience-dot.selected{background:var(--accent);color:#fff;box-shadow:0 7px 17px -8px var(--accent)}
+.atmosphere{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;opacity:0;transition:opacity .7s ease}
+.app-shell:not(.ambience-clear) .atmosphere{opacity:1}
+.rain-field,.snow-field{position:absolute;inset:0}
+.rain-field i{position:absolute;left:calc((var(--particle) * 17.3%) - 8%);top:-12%;width:1px;height:54px;background:linear-gradient(to bottom,transparent,var(--accent-bright));opacity:.25;transform:rotate(14deg);animation:rainFall calc(1.2s + var(--particle) * .07s) linear infinite;animation-delay:calc(var(--particle) * -.13s)}
+.snow-field i{position:absolute;left:calc((var(--particle) * 13.7%) - 6%);top:-8%;width:5px;height:5px;border-radius:50%;background:var(--glass-strong);box-shadow:0 0 8px var(--accent-bright);opacity:.55;animation:snowDrift calc(5s + var(--particle) * .21s) linear infinite;animation-delay:calc(var(--particle) * -.4s)}
+.candle-glow{position:absolute;left:38px;bottom:34px;width:180px;height:180px;border-radius:50%;background:radial-gradient(circle,var(--accent-bright),transparent 66%);opacity:.18;filter:blur(7px);animation:candleBreath 2.4s ease-in-out infinite alternate}
+.candle-flame{position:absolute;left:86px;bottom:55px;width:12px;height:28px;border-radius:70% 30% 65% 35%;background:linear-gradient(#fff4bb,var(--accent-bright) 58%,var(--accent));box-shadow:0 0 22px 8px var(--glow);transform:rotate(8deg);animation:flameDance .8s ease-in-out infinite alternate}
+.candle-wick{position:absolute;left:91px;bottom:48px;width:3px;height:12px;border-radius:3px;background:var(--ink);opacity:.6}
+@keyframes motifFloat{to{transform:translate3d(-7px,8px,0) rotate(3deg) scale(1.015)}}
+@keyframes rainFall{to{transform:translate3d(-34vw,118vh,0) rotate(14deg)}}
+@keyframes snowDrift{to{transform:translate3d(15vw,116vh,0)}}
+@keyframes candleBreath{to{transform:scale(1.15);opacity:.26}}
+@keyframes flameDance{to{transform:rotate(-7deg) scaleY(1.1) translateY(-2px)}}
+@media(max-width:900px){.ambience-switch{display:none}.candle-glow{left:-30px;bottom:20px;transform:scale(.75)}}
+@media(prefers-reduced-motion:reduce){.rain-field i,.snow-field i,.candle-glow,.candle-flame,.berry-decoration img{animation:none!important}}
