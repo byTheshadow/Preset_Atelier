@@ -4,19 +4,19 @@
     <radialGradient id="flower-disc" cx="28%" cy="20%" r="88%"><stop stop-color="#fff"/><stop offset=".44" stop-color="#ffd8e8"/><stop offset="1" stop-color="#c84278"/></radialGradient>
     <radialGradient id="flower-core" cx="30%" cy="24%" r="90%"><stop stop-color="#fffde8"/><stop offset=".55" stop-color="#ffd16e"/><stop offset="1" stop-color="#e88362"/></radialGradient>
     <filter id="flower-glow" x="-25%" y="-25%" width="150%" height="150%"><feGaussianBlur stdDeviation="9"/></filter>
+    <path id="flower-petal" d="M150 145C120 137 99 112 100 82C101 55 123 42 150 51C177 42 199 55 200 82C201 112 180 137 150 145Z" fill="url(#flower-disc)" stroke="#b43d70" stroke-opacity=".46" stroke-width="1.7"/>
   </defs>
   <g id="flower-composition">
     <circle id="flower-aura" cx="150" cy="150" r="116" fill="#ed6098" opacity=".2" filter="url(#flower-glow)"/>
     <circle id="flower-rind" cx="150" cy="150" r="109" fill="#f49bbd" fill-opacity=".22" stroke="#fff" stroke-opacity=".76" stroke-width="3"/>
-    <g id="flower-petals" fill="url(#flower-disc)" stroke="#b43d70" stroke-opacity=".46" stroke-width="1.7">
-      <path d="M150 43C172 48 182 70 173 98C168 114 158 125 150 130C142 125 132 114 127 98C118 70 128 48 150 43Z"/>
+    <g id="flower-petals">
+      <use href="#flower-petal"/>
       <use href="#flower-petal" transform="rotate(60 150 150)"/>
       <use href="#flower-petal" transform="rotate(120 150 150)"/>
       <use href="#flower-petal" transform="rotate(180 150 150)"/>
       <use href="#flower-petal" transform="rotate(240 150 150)"/>
       <use href="#flower-petal" transform="rotate(300 150 150)"/>
     </g>
-    <path id="flower-petal" d="M150 43C172 48 182 70 173 98C168 114 158 125 150 130C142 125 132 114 127 98C118 70 128 48 150 43Z" fill="url(#flower-disc)" stroke="#b43d70" stroke-opacity=".46" stroke-width="1.7"/>
     <g id="flower-veins" fill="none" stroke="#fff" stroke-opacity=".38" stroke-width="1.5"><path d="M150 61V128"/><path d="M150 72L139 112"/><path d="M150 72L161 112"/><path d="M150 84L136 118"/><path d="M150 84L164 118"/></g>
     <circle id="flower-core" cx="150" cy="150" r="31" fill="url(#flower-core)" stroke="#fff" stroke-opacity=".9" stroke-width="3"/>
     <g id="flower-pollen" fill="#fff" opacity=".75"><circle cx="140" cy="141" r="3"/><circle cx="157" cy="138" r="2.4"/><circle cx="164" cy="151" r="2.5"/><circle cx="149" cy="162" r="2.2"/><circle cx="136" cy="153" r="2"/></g>

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300" width="300" height="300" preserveAspectRatio="xMidYMid meet">
-  <title>紫雾水母切片</title><desc>水母伞体的圆形横切面，以半透明伞纹和四向细胞脉络表现。</desc>
+  <title>紫雾水母切片</title><desc>圆形水母切片，以半透明伞体、放射脉络和短触手表现。</desc>
   <defs>
     <radialGradient id="jelly-disc" cx="28%" cy="18%" r="90%"><stop stop-color="#fff"/><stop offset=".42" stop-color="#e4dcff"/><stop offset="1" stop-color="#7655c9"/></radialGradient>
     <radialGradient id="jelly-bell" cx="30%" cy="22%" r="92%"><stop stop-color="#fff" stop-opacity=".82"/><stop offset=".5" stop-color="#c4b3f5" stop-opacity=".48"/><stop offset="1" stop-color="#7958cb" stop-opacity=".72"/></radialGradient>
@@ -10,8 +10,9 @@
     <circle id="jelly-rind" cx="150" cy="150" r="109" fill="#cfc2f2" fill-opacity=".27" stroke="#fff" stroke-opacity=".8" stroke-width="3"/>
     <circle id="jelly-body" cx="150" cy="150" r="101" fill="url(#jelly-disc)" stroke="#7251b8" stroke-opacity=".5" stroke-width="2"/>
     <g id="jelly-rays" fill="none" stroke="#faf7ff" stroke-opacity=".52" stroke-width="2.6" stroke-linecap="round"><path d="M150 51C132 87 133 117 150 150C167 183 168 213 150 249"/><path d="M51 150C87 132 117 133 150 150C183 167 213 168 249 150"/><path d="m80 80c32 32 51 51 70 70s38 38 70 70"/><path d="m220 80c-32 32-51 51-70 70s-38 38-70 70"/></g>
-    <path id="jelly-bell" d="M150 72C183 72 208 96 208 124C208 143 197 154 182 162C169 169 160 180 150 198C140 180 131 169 118 162C103 154 92 143 92 124C92 96 117 72 150 72Z" fill="url(#jelly-bell)" stroke="#fff" stroke-opacity=".76" stroke-width="3"/>
-    <path id="jelly-fold" d="M111 125C130 108 170 108 189 125" fill="none" stroke="#fff" stroke-opacity=".46" stroke-width="3" stroke-linecap="round"/>
+    <path id="jelly-bell" d="M72 119C72 78 105 52 150 52S228 78 228 119C228 137 218 149 203 156C191 162 185 173 179 183C169 177 160 174 150 174S131 177 121 183C115 173 109 162 97 156C82 149 72 137 72 119Z" fill="url(#jelly-bell)" stroke="#fff" stroke-opacity=".76" stroke-width="3"/>
+    <path id="jelly-fold" d="M91 124C111 107 132 103 150 112C168 103 189 107 209 124" fill="none" stroke="#6f4bb8" stroke-opacity=".42" stroke-width="3" stroke-linecap="round"/>
+    <g id="jelly-tentacles" fill="none" stroke="#f8f4ff" stroke-opacity=".62" stroke-width="2.4" stroke-linecap="round"><path d="M120 174c-8 10-8 21 1 30s8 16 1 24"/><path d="M136 177c-4 13-2 20 5 27s7 14 2 22"/><path d="M164 177c4 13 2 20-5 27s-7 14-2 22"/><path d="M180 174c8 10 8 21-1 30s-8 16-1 24"/></g>
     <circle id="jelly-core" cx="150" cy="150" r="25" fill="#f4efff" fill-opacity=".72" stroke="#fff" stroke-opacity=".9" stroke-width="2"/>
     <path d="M138 151C145 140 155 140 162 151C155 162 145 162 138 151Z" fill="#8566d3" opacity=".8"/>
     <circle cx="150" cy="150" r="103" fill="none" stroke="#fff" stroke-opacity=".62" stroke-width="2"/>

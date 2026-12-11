@@ -129,17 +129,20 @@ select option{background:#f9fcfa;color:#273e38}
 .ambience-dot{display:grid;place-items:center;width:30px;height:30px;border:0;border-radius:50%;background:transparent;color:var(--muted);transition:all .35s var(--ease)}
 .ambience-dot:hover{transform:translateY(-2px);color:var(--accent)}
 .ambience-dot.selected{background:var(--accent);color:#fff;box-shadow:0 7px 17px -8px var(--accent)}
-.atmosphere{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;opacity:0;transition:opacity .7s ease}
-.preset-settings{margin:0 0 14px;background:var(--soft);padding:0 12px;border:1px solid rgba(255,255,255,.55)}
-.preset-settings summary{font-weight:500}
+.atmosphere{position:fixed;inset:0;z-index:4;pointer-events:none;overflow:hidden;opacity:0;mix-blend-mode:normal;transition:opacity 1.2s var(--ease)}
+.preset-settings{margin:0 0 14px;background:var(--soft);padding:0 12px;border:1px solid rgba(255,255,255,.55);max-height:none;overflow:visible}
+.preset-settings summary{display:flex;align-items:center;gap:8px;font-weight:500}
+.preset-settings summary::after{content:"⌄";margin-left:auto;color:var(--muted);font-size:14px;line-height:1;transition:transform .25s var(--ease)}
+.preset-settings[open] summary::after{transform:rotate(180deg);color:var(--accent)}
 .settings-hint{margin:0 0 12px;font-size:10px;line-height:1.6;color:var(--muted)}
-.app-shell:not(.ambience-clear) .atmosphere{opacity:1}
+.app-shell:not(.ambience-clear) .atmosphere{opacity:.9}
 .rain-field,.snow-field{position:absolute;inset:0}
-.rain-field i{position:absolute;left:calc((var(--particle) * 17.3%) - 8%);top:-12%;width:1px;height:54px;background:linear-gradient(to bottom,transparent,var(--accent-bright));opacity:.25;transform:rotate(14deg);animation:rainFall calc(1.2s + var(--particle) * .07s) linear infinite;animation-delay:calc(var(--particle) * -.13s)}
-.snow-field i{position:absolute;left:calc((var(--particle) * 13.7%) - 6%);top:-8%;width:5px;height:5px;border-radius:50%;background:var(--glass-strong);box-shadow:0 0 8px var(--accent-bright);opacity:.55;animation:snowDrift calc(5s + var(--particle) * .21s) linear infinite;animation-delay:calc(var(--particle) * -.4s)}
+.rain-field i{position:absolute;left:calc((var(--particle) * 17.3%) - 8%);top:-12%;width:2px;height:68px;background:linear-gradient(to bottom,transparent,var(--accent-bright));opacity:.55;transform:rotate(14deg);filter:drop-shadow(0 0 4px var(--accent-bright));animation:rainFall calc(1.2s + var(--particle) * .07s) linear infinite;animation-delay:calc(var(--particle) * -.13s)}
+.snow-field i{position:absolute;left:calc((var(--particle) * 13.7%) - 6%);top:-8%;width:7px;height:7px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff 0 28%,var(--accent-bright) 60%,transparent 100%);box-shadow:0 0 10px 2px var(--accent-bright);opacity:.85;filter:drop-shadow(0 0 3px #fff);animation:snowDrift calc(5s + var(--particle) * .21s) linear infinite;animation-delay:calc(var(--particle) * -.4s)}
 .candle-glow{position:absolute;left:38px;bottom:34px;width:180px;height:180px;border-radius:50%;background:radial-gradient(circle,var(--accent-bright),transparent 66%);opacity:.18;filter:blur(7px);animation:candleBreath 2.4s ease-in-out infinite alternate}
 .candle-flame{position:absolute;left:86px;bottom:55px;width:12px;height:28px;border-radius:70% 30% 65% 35%;background:linear-gradient(#fff4bb,var(--accent-bright) 58%,var(--accent));box-shadow:0 0 22px 8px var(--glow);transform:rotate(8deg);animation:flameDance .8s ease-in-out infinite alternate}
 .candle-wick{position:absolute;left:91px;bottom:48px;width:3px;height:12px;border-radius:3px;background:var(--ink);opacity:.6}
+::view-transition-old(root),::view-transition-new(root){animation-duration:.85s;animation-timing-function:var(--ease)}
 @keyframes motifFloat{to{transform:translate3d(-7px,8px,0) rotate(3deg) scale(1.015)}}
 @keyframes rainFall{to{transform:translate3d(-34vw,118vh,0) rotate(14deg)}}
 @keyframes snowDrift{to{transform:translate3d(15vw,116vh,0)}}
@@ -147,3 +150,23 @@ select option{background:#f9fcfa;color:#273e38}
 @keyframes flameDance{to{transform:rotate(-7deg) scaleY(1.1) translateY(-2px)}}
 @media(max-width:900px){.ambience-switch{display:none}.candle-glow{left:-30px;bottom:20px;transform:scale(.75)}}
 @media(prefers-reduced-motion:reduce){.rain-field i,.snow-field i,.candle-glow,.candle-flame,.berry-decoration img{animation:none!important}}
+
+/* The tool rail must remain reachable on the compact desktop viewport used by the
+   deployed editor. Keep the three columns alive below 1160px and let the rail
+   scroll independently when the preset-level controls are expanded. */
+.tools-panel{display:flex;flex-direction:column;min-height:0;overflow:auto;overscroll-behavior:contain}
+.preset-settings{flex:none}
+.tools-panel>.tabs{flex:none}
+.tools-panel>.tool-content{min-height:0}
+.parameter-grid{max-height:none;overflow:visible}
+.generation-settings{max-height:none;overflow:visible}
+@media (max-width:1160px) and (min-width:901px){
+  .app-shell{padding:18px}
+  .workspace{grid-template-columns:minmax(230px,260px) minmax(0,1fr) minmax(230px,260px);gap:12px;height:calc(100vh - 125px);min-height:560px}
+  .tools-panel{grid-column:auto;display:flex;padding:12px}
+  .editor-panel{padding-inline:20px}
+  .topbar{margin-bottom:12px}
+}
+@media (max-width:900px){
+  .tools-panel{display:block;overflow:visible}
+}

@@ -215,7 +215,10 @@ export default function App() {
   const changeTheme = (nextTheme: string) => {
     if (nextTheme === theme) return;
     document.documentElement.classList.add('theme-changing');
-    setTheme(nextTheme);
+    const updateTheme = () => setTheme(nextTheme);
+    const viewTransitionDocument = document as Document & { startViewTransition?: (update: () => void) => unknown };
+    if (viewTransitionDocument.startViewTransition) viewTransitionDocument.startViewTransition(updateTheme);
+    else updateTheme();
     window.setTimeout(() => document.documentElement.classList.remove('theme-changing'), 900);
   };
   const changePrompt = (patch: Record<string, unknown>) => setPreset(p => ({ ...p, prompts: p.prompts.map((item, i) => i === selected ? { ...item, ...patch } : item) }));

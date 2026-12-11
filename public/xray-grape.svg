@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300" width="300" height="300" preserveAspectRatio="xMidYMid meet">
-  <title>青绿色葡萄切片</title><desc>绿色葡萄的横切面，由六个果肉细胞围绕中央果核组成。</desc>
+  <title>青绿色葡萄切片</title><desc>一颗青葡萄的圆形横切面，四瓣多汁果肉围绕两枚柔和的籽。</desc>
   <defs>
     <radialGradient id="grape-disc" cx="28%" cy="20%" r="88%"><stop stop-color="#fff"/><stop offset=".42" stop-color="#e2f5c9"/><stop offset="1" stop-color="#55a566"/></radialGradient>
     <radialGradient id="grape-cell" cx="28%" cy="22%" r="90%"><stop stop-color="#f8ffe9"/><stop offset=".5" stop-color="#a9da8c"/><stop offset="1" stop-color="#4e9b5d"/></radialGradient>
@@ -11,10 +11,14 @@
     <circle id="grape-flesh" cx="150" cy="150" r="101" fill="url(#grape-disc)" stroke="#438d55" stroke-opacity=".5" stroke-width="2"/>
     <g id="grape-septa" fill="none" stroke="#f6ffe9" stroke-opacity=".55" stroke-width="2"><path d="M150 52V248"/><path d="M52 150H248"/><path d="m80 80 140 140"/><path d="m220 80-140 140"/></g>
     <g id="grape-cells" fill="url(#grape-cell)" stroke="#3f8d53" stroke-opacity=".5" stroke-width="2">
-      <ellipse cx="150" cy="88" rx="22" ry="31"/><ellipse cx="204" cy="119" rx="31" ry="22"/><ellipse cx="204" cy="181" rx="31" ry="22"/><ellipse cx="150" cy="212" rx="22" ry="31"/><ellipse cx="96" cy="181" rx="31" ry="22"/><ellipse cx="96" cy="119" rx="31" ry="22"/>
+      <path d="M150 73C174 74 189 93 177 116C169 131 158 138 150 143C142 138 131 131 123 116C111 93 126 74 150 73Z"/>
+      <path d="M227 150C226 174 207 189 184 177C169 169 162 158 157 150C162 142 169 131 184 123C207 111 226 126 227 150Z"/>
+      <path d="M150 227C126 226 111 207 123 184C131 169 142 162 150 157C158 162 169 169 177 184C189 207 174 226 150 227Z"/>
+      <path d="M73 150C74 126 93 111 116 123C131 131 138 142 143 150C138 158 131 169 116 177C93 189 74 174 73 150Z"/>
     </g>
-    <g id="grape-highlights" fill="#fff" opacity=".72"><circle cx="143" cy="79" r="4"/><circle cx="193" cy="111" r="4"/><circle cx="193" cy="173" r="4"/><circle cx="143" cy="203" r="4"/><circle cx="86" cy="173" r="4"/><circle cx="86" cy="111" r="4"/></g>
-    <path id="grape-seed" d="M150 137C161 137 168 143 168 151C168 160 160 166 150 166C140 166 132 160 132 151C132 143 139 137 150 137Z" fill="#f5f8d9" fill-opacity=".9" stroke="#fff" stroke-opacity=".9" stroke-width="2"/>
+    <g id="grape-highlights" fill="#fff" opacity=".72"><ellipse cx="129" cy="89" rx="8" ry="4" transform="rotate(-30 129 89)"/><ellipse cx="210" cy="129" rx="8" ry="4" transform="rotate(60 210 129)"/><ellipse cx="171" cy="211" rx="8" ry="4" transform="rotate(-30 171 211)"/><ellipse cx="90" cy="171" rx="8" ry="4" transform="rotate(60 90 171)"/></g>
+    <g id="grape-seeds" fill="#6a8f4c" stroke="#efffcf" stroke-opacity=".72" stroke-width="2"><path d="M140 139C148 134 155 138 155 146C154 155 147 159 140 161C135 154 134 146 140 139Z"/><path d="M161 148C168 145 174 150 173 157C172 165 166 168 160 169C156 162 156 154 161 148Z"/></g>
+    <path d="M143 58C148 50 152 50 157 58" fill="none" stroke="#3f8d53" stroke-width="3" stroke-linecap="round"/>
     <circle cx="150" cy="150" r="103" fill="none" stroke="#fff" stroke-opacity=".62" stroke-width="2"/>
   </g>
 </svg>
