@@ -4,6 +4,7 @@ import { DndContext, MeasuringStrategy, PointerSensor, closestCenter, pointerWit
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { activeOrder, parsePreset, starterPreset, type OrderItem, type Preset, type Prompt } from './preset';
+import CharacterCardPage from './CharacterCardPage';
 
 const THEMES = [
   { id: 'island', label: '蓝莓', emoji: '●', motif: '蓝莓切片' }, { id: 'citrus', label: '柑橘', emoji: '✳', motif: '柑橘切片' },
@@ -389,7 +390,7 @@ function SortablePromptRow({ id, index, name, role, contentLength, marker, enabl
   </div>;
 }
 
-export default function App() {
+function PresetPage() {
   const [preset, setPreset] = useState<Preset>(() => {
     try { const raw = localStorage.getItem('atelier-preset'); return raw ? parsePreset(JSON.parse(raw)) : starterPreset(); }
     catch { return starterPreset(); }
@@ -741,6 +742,7 @@ export default function App() {
         <button className="button subtle" onClick={addPreset}><Plus size={15}/> 新预设</button>
         <div className="theme-switch" aria-label="主题切换">{THEMES.map(t => <button key={t.id} title={`${t.label}主题 · ${t.motif}`} className={theme === t.id ? 'theme-dot selected' : 'theme-dot'} onClick={() => changeTheme(t.id)}>{t.emoji}</button>)}</div>
         <div className="ambience-switch" aria-label="氛围效果">{AMBIENCE_OPTIONS.map(option => { const Icon = option.id === 'rain' ? CloudRain : option.id === 'snow' ? Snowflake : Sun; return <button key={option.id} type="button" title={option.label} aria-label={option.label} className={ambience === option.id ? 'ambience-dot selected' : 'ambience-dot'} onClick={() => setAmbience(option.id)}><Icon size={15}/></button>; })}</div>
+        <button className="button subtle" onClick={() => { window.location.hash = 'character-card'; }}><WandSparkles size={15}/> 角色卡工坊</button>
         <button className="button subtle" onClick={() => fileRef.current?.click()}><FileUp size={16}/> 导入</button>
         <button className="button primary" onClick={exportFile}><FileDown size={16}/> 导出预设</button>
         <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={e => importFile(e.target.files?.[0])}/>
@@ -786,4 +788,14 @@ export default function App() {
     {modal && <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setModal(false)}}><div className="modal"><button className="modal-close" onClick={()=>setModal(false)}><X size={18}/></button><span className="eyebrow">NEW PROMPT</span><h2>添加条目</h2><p>可放在当前条目之后，或输入编号，直接插入到该条目前面。</p><input autoFocus value={newName} onChange={e=>setNewName(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')addPrompt()}}/><label className="insert-select">放在编号前面<input type="number" min="1" max={ordered.length} placeholder="留空：当前条目之后" value={insertNumber} onChange={e=>setInsertNumber(e.target.value)}/></label><label className="insert-select">或选择条目前面<CustomSelect ariaLabel="选择插入位置" value={insertBefore} options={[{ value: '', label: '当前条目之后' }, ...ordered.map(({prompt:item},i) => ({ value: item.identifier, label: `#${String(i+1).padStart(2,'0')} ${item.name} 之前` }))]} onChange={value => { setInsertBefore(value); setInsertNumber(''); }}/></label><div className="modal-actions"><button className="button subtle" onClick={()=>setModal(false)}>取消</button><button className="button primary" onClick={addPrompt}><Plus size={15}/> 创建条目</button></div></div></div>}
     {confirmDelete && <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setConfirmDelete(false)}}><div className="modal danger-modal"><button className="modal-close" onClick={()=>setConfirmDelete(false)}><X size={18}/></button><span className="eyebrow">DELETE PRESET</span><h2>删除当前预设？</h2><p>「{fileName}」及其本地保存内容会从此工作台移除。导出的 JSON 文件不会受影响。</p><div className="modal-actions"><button className="button subtle" onClick={()=>setConfirmDelete(false)}>取消</button><button className="button danger" onClick={deleteCurrentPreset}><Trash2 size={15}/> 确认删除</button></div></div></div>}
   </div>;
+}
+
+export default function App() {
+  const [route, setRoute] = useState<'preset' | 'card'>(() => window.location.hash === '#character-card' ? 'card' : 'preset');
+  useEffect(() => {
+    const onHashChange = () => setRoute(window.location.hash === '#character-card' ? 'card' : 'preset');
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+  return route === 'card' ? <CharacterCardPage/> : <PresetPage/>;
 }
