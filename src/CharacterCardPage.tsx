@@ -72,6 +72,7 @@ export default function CharacterCardPage() {
   const [statusRegexTrim, setStatusRegexTrim] = useState('');
   const [statusRegexPlacement, setStatusRegexPlacement] = useState<number[]>([2]);
   const [regexImportedExtras, setRegexImportedExtras] = useState<{ opening: RegexScriptRecord; status: RegexScriptRecord }>({ opening: {}, status: {} });
+  const [regexEditingIds, setRegexEditingIds] = useState<{ opening: string | number | null; status: string | number | null }>({ opening: null, status: null });
   const [pngBaseName, setPngBaseName] = useState('');
   const [notice, setNotice] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
@@ -145,6 +146,44 @@ export default function CharacterCardPage() {
 
   useEffect(() => { setBookExtensionsText(JSON.stringify(book?.extensions ?? {}, null, 2)); }, [activeDraft.id, book?.extensions]);
   useEffect(() => { setEntryExtensionsText(JSON.stringify(entry?.extensions ?? {}, null, 2)); }, [activeDraft.id, selectedEntry, entry?.extensions]);
+
+  useEffect(() => {
+    const findSavedRule = (target: 'opening' | 'status') => scopedRegexScripts.find(script => {
+      const name = String(script.scriptName ?? '');
+      return target === 'status' ? /状态栏|status/i.test(name) : !/状态栏|status/i.test(name);
+    });
+    const loadRule = (target: 'opening' | 'status') => {
+      const script = findSavedRule(target);
+      if (!script) {
+        setRegexImportedExtras(currentExtras => ({ ...currentExtras, [target]: {} }));
+        setRegexEditingIds(currentIds => ({ ...currentIds, [target]: null }));
+        if (target === 'opening') {
+          setRegexFind('/<KAI>\\s+([\\s\\S]*?)<\\/KAI>/gi');
+          setRegexReplace('<div class="opening-intro">$1</div>\n{{buttons}}');
+          setRegexTrim('');
+          setRegexPlacement([2]);
+        } else {
+          setStatusRegexFind('/\\b(HP|Mood|Location):\\s*([^|]+)/gi');
+          setStatusRegexReplace('<span class="status-chip"><b>$1</b> $2</span>');
+          setStatusRegexTrim('');
+          setStatusRegexPlacement([2]);
+        }
+        return;
+      }
+      const id = typeof script.id === 'string' || typeof script.id === 'number' ? script.id : null;
+      const extras = Object.fromEntries(Object.entries(script).filter(([key]) => !['id', 'scriptName', 'findRegex', 'replaceString', 'trimStrings', 'placement'].includes(key))) as RegexScriptRecord;
+      setRegexImportedExtras(currentExtras => ({ ...currentExtras, [target]: extras }));
+      setRegexEditingIds(currentIds => ({ ...currentIds, [target]: id }));
+      const find = String(script.findRegex ?? '');
+      const replace = String(script.replaceString ?? '');
+      const trim = Array.isArray(script.trimStrings) ? script.trimStrings.filter((value): value is string => typeof value === 'string').join('\n') : '';
+      const placement = Array.isArray(script.placement) ? script.placement.filter((value): value is number => typeof value === 'number') : [2];
+      if (target === 'opening') { setRegexFind(find); setRegexReplace(replace.replace(/<div class="opening-list">[\s\S]*?<\/div>/, '{{buttons}}')); setRegexTrim(trim); setRegexPlacement(placement.length ? placement : [2]); }
+      else { setStatusRegexFind(find); setStatusRegexReplace(replace); setStatusRegexTrim(trim); setStatusRegexPlacement(placement.length ? placement : [2]); }
+    };
+    loadRule('opening');
+    loadRule('status');
+  }, [activeDraft.id]);
 
   useEffect(() => { localStorage.setItem('atelier-character-workspace', JSON.stringify(workspace)); }, [workspace]);
 
@@ -264,6 +303,16 @@ export default function CharacterCardPage() {
     setWorkspace(currentWorkspace => ({ activeId: next.id, characters: [...currentWorkspace.characters, next] }));
     setSelected('intro');
   };
+  const duplicateCharacter = () => {
+    const copyId = crypto.randomUUID();
+    const copy = structuredClone(activeDraft) as CharacterDraft;
+    copy.id = copyId;
+    copy.card.data.name = `${copy.card.data.name || '未命名角色'} 副本`;
+    copy.greetings = copy.greetings.map((greeting, index) => ({ ...greeting, id: index === 0 ? 'intro' : `greeting-${crypto.randomUUID()}` }));
+    setWorkspace(currentWorkspace => ({ activeId: copy.id, characters: [...currentWorkspace.characters, copy] }));
+    setSelected('intro');
+    notify('已复制当前角色');
+  };
   const deleteCharacter = () => {
     if (workspace.characters.length <= 1) { notify('至少保留一个角色草稿'); return; }
     if (!window.confirm(`确定删除「${card.data.name}」吗？`)) return;
@@ -295,7 +344,7 @@ export default function CharacterCardPage() {
     const payloadBytes = new TextEncoder().encode(payload); let binary = '';
     for (let index = 0; index < payloadBytes.length; index += 0x8000) binary += String.fromCharCode(...payloadBytes.subarray(index, index + 0x8000));
     const encoded = btoa(binary);
-    const text = new Uint8Array(new TextEncoder().encode(`chara\0${encoded}`));
+    const textChunks = ['chara', 'ccv3'].map(keyword => new Uint8Array(new TextEncoder().encode(`${keyword}\0${encoded}`)));
     const chunks: Uint8Array[] = [signature]; let offset = 8; let inserted = false;
     while (offset + 12 <= png.length) {
       const length = new DataView(png.buffer, png.byteOffset + offset, 4).getUint32(0);
@@ -304,10 +353,10 @@ export default function CharacterCardPage() {
       const data = png.slice(offset + 8, offset + 8 + length);
       const keyword = type === 'tEXt' ? new TextDecoder().decode(data.slice(0, data.indexOf(0))) : '';
       if ((type === 'tEXt' || type === 'iTXt' || type === 'zTXt') && (keyword === 'chara' || keyword === 'ccv3')) { offset = end; continue; }
-      if (type === 'IEND' && !inserted) { chunks.push(pngChunk('tEXt', text)); inserted = true; }
+      if (type === 'IEND' && !inserted) { textChunks.forEach(text => chunks.push(pngChunk('tEXt', text))); inserted = true; }
       chunks.push(png.slice(offset, end)); offset = end;
     }
-    if (!inserted) chunks.push(pngChunk('tEXt', text));
+    if (!inserted) textChunks.forEach(text => chunks.push(pngChunk('tEXt', text)));
     const total = chunks.reduce((sum, chunk) => sum + chunk.length, 0); const result = new Uint8Array(total); let cursor = 0;
     chunks.forEach(chunk => { result.set(chunk, cursor); cursor += chunk.length; }); return result;
   };
@@ -384,22 +433,25 @@ export default function CharacterCardPage() {
     const trimStrings = (target === 'opening' ? regexTrim : statusRegexTrim).split('\n').map(value => value.trim()).filter(Boolean);
     const placement = target === 'opening' ? regexPlacement : statusRegexPlacement;
     const extras = regexImportedExtras[target];
-    return { ...extras, id: crypto.randomUUID(), scriptName: `${card.data.name} · ${target === 'opening' ? '开场白导航' : '状态栏美化'}`, findRegex, replaceString, trimStrings, placement, disabled: typeof extras.disabled === 'boolean' ? extras.disabled : false, markdownOnly: typeof extras.markdownOnly === 'boolean' ? extras.markdownOnly : true, promptOnly: typeof extras.promptOnly === 'boolean' ? extras.promptOnly : false, runOnEdit: typeof extras.runOnEdit === 'boolean' ? extras.runOnEdit : target === 'status', substituteRegex: typeof extras.substituteRegex === 'number' ? extras.substituteRegex : 0, minDepth: typeof extras.minDepth === 'number' || extras.minDepth === null ? extras.minDepth : null, maxDepth: typeof extras.maxDepth === 'number' || extras.maxDepth === null ? extras.maxDepth : null };
+    return { ...extras, id: regexEditingIds[target] ?? crypto.randomUUID(), scriptName: `${card.data.name} · ${target === 'opening' ? '开场白导航' : '状态栏美化'}`, findRegex, replaceString, trimStrings, placement, disabled: typeof extras.disabled === 'boolean' ? extras.disabled : false, markdownOnly: typeof extras.markdownOnly === 'boolean' ? extras.markdownOnly : true, promptOnly: typeof extras.promptOnly === 'boolean' ? extras.promptOnly : false, runOnEdit: typeof extras.runOnEdit === 'boolean' ? extras.runOnEdit : target === 'status', substituteRegex: typeof extras.substituteRegex === 'number' ? extras.substituteRegex : 0, minDepth: typeof extras.minDepth === 'number' || extras.minDepth === null ? extras.minDepth : null, maxDepth: typeof extras.maxDepth === 'number' || extras.maxDepth === null ? extras.maxDepth : null };
   };
   const saveRegexToCharacter = () => {
     if (!activeRegexPlacement.length) { notify('至少选择一个正则作用范围'); return; }
     const payload = buildRegexPayload(regexTarget);
-    updateDraft(draft => ({ ...draft, card: { ...draft.card, data: { ...draft.card.data, extensions: { ...draft.card.data.extensions, regex_scripts: [...scopedRegexScripts.filter(item => item.scriptName !== payload.scriptName), payload] } } } }));
+    updateDraft(draft => ({ ...draft, card: { ...draft.card, data: { ...draft.card.data, extensions: { ...draft.card.data.extensions, regex_scripts: [...scopedRegexScripts.filter(item => item.id !== payload.id && item.scriptName !== payload.scriptName), payload] } } } }));
+    setRegexEditingIds(currentIds => ({ ...currentIds, [regexTarget]: typeof payload.id === 'string' || typeof payload.id === 'number' ? payload.id : null }));
     notify('正则已保存到当前角色卡');
   };
   const removeRegexFromCharacter = () => {
     const name = buildRegexPayload(regexTarget).scriptName;
-    updateDraft(draft => ({ ...draft, card: { ...draft.card, data: { ...draft.card.data, extensions: { ...draft.card.data.extensions, regex_scripts: scopedRegexScripts.filter(item => item.scriptName !== name) } } } }));
+    updateDraft(draft => ({ ...draft, card: { ...draft.card, data: { ...draft.card.data, extensions: { ...draft.card.data.extensions, regex_scripts: scopedRegexScripts.filter(item => item.scriptName !== name && item.id !== regexEditingIds[regexTarget]) } } } }));
+    setRegexEditingIds(currentIds => ({ ...currentIds, [regexTarget]: null }));
     notify('已从当前角色卡移除该正则');
   };
   const exportFiles = async () => {
     if (regexTarget !== 'opening') { setRegexTarget('opening'); setRegexWorkbenchOpen(true); notify('联动包导出使用介绍页规则；请先检查介绍页开场按钮规则'); return; }
-    if (!activeGreetings.length) { notify('请先添加至少一条额外开场白，再导出跳转包'); return; }
+    if (!activeGreetings.length) { notify('请先添加至少一条已启用的额外开场白，再导出跳转包'); return; }
+    if (greetings.slice(1).some(greeting => !greeting.active) && !window.confirm('部分额外开场白已停用。停用项不会写入 alternate_greetings，也不会生成 data-swipe。仍要继续导出吗？')) return;
     if (regexPreview.error) { notify(`无法导出：${regexPreview.error}`); setRegexWorkbenchOpen(true); return; }
     if (!regexPreview.matchCount) { notify('介绍页没有匹配 Find Regex；请检查正则规则'); setRegexWorkbenchOpen(true); return; }
     if (!regexPreview.sequential) { notify('data-swipe 缺失或编号不连续；请在正则工作台检查 Replace With'); setRegexWorkbenchOpen(true); return; }
@@ -465,7 +517,7 @@ export default function CharacterCardPage() {
     <main className="card-workspace">
       <aside className="panel card-sidebar">
         <div className="card-profile"><div className="avatar-orb"><Sparkles size={23}/></div><div><span className="eyebrow">CHARACTER CARD</span><h1>{card.data.name}</h1><p>{card.data.scenario || '还没有填写场景'}</p></div></div>
-        <div className="card-nav-label character-library-label"><span>角色草稿</span><button className="icon-button add" onClick={createCharacter} title="新建角色"><Plus size={16}/></button></div>
+        <div className="card-nav-label character-library-label"><span>角色草稿</span><div><button className="icon-button" onClick={duplicateCharacter} title="复制当前角色" aria-label="复制当前角色"><FileText size={15}/></button><button className="icon-button add" onClick={createCharacter} title="新建角色" aria-label="新建角色"><Plus size={16}/></button></div></div>
         <div className="character-list">{workspace.characters.map(character => <button key={character.id} className={`character-row ${character.id === activeDraft.id ? 'active' : ''}`} onClick={() => { setWorkspace(currentWorkspace => ({ ...currentWorkspace, activeId: character.id })); setSelected('intro'); }}><span className="character-dot"/><span>{character.card.data.name || '未命名角色'}</span><small>{character.greetings.length - 1} 开场</small></button>)}</div>
         <div className="card-nav-label">编辑模块</div>
         <button className={`card-nav ${section === 'basic' ? 'active' : ''}`} onClick={() => setSection('basic')}><span className="nav-icon"><FileText size={16}/></span> 基本信息 <small>V2</small></button>
@@ -544,11 +596,11 @@ export default function CharacterCardPage() {
         </div>}
       </aside> : <aside className="panel greeting-panel">
         <div className="greeting-heading"><div><span className="eyebrow">OPENING ROUTER</span><h2>开场白 <span className="count">{alternateCount}</span></h2></div><button className="icon-button add" onClick={addGreeting} title="新增开场白"><Plus size={18}/></button></div>
-        <p className="muted">第一条是介绍页，其余内容会写入 <code>alternate_greetings</code>。</p>
+        <p className="muted">第一条是介绍页；额外开场白只有启用时才会写入 <code>alternate_greetings</code>。</p>
         <div className="greeting-list">{greetings.map((greeting, index) => <div className="greeting-row-wrap" key={greeting.id}><button draggable={index > 0} className={`greeting-row ${selected === greeting.id ? 'selected' : ''} ${draggingGreetingId === greeting.id ? 'dragging' : ''}`} onDragStart={() => index > 0 && setDraggingGreetingId(greeting.id)} onDragOver={event => { if (draggingGreetingId && index > 0) event.preventDefault(); }} onDrop={() => draggingGreetingId && reorderGreeting(draggingGreetingId, index)} onDragEnd={() => setDraggingGreetingId(null)} onClick={() => { setSection('greetings'); setSelected(greeting.id); }}><span className="greeting-index">{String(index).padStart(2, '0')}</span><span className="greeting-copy"><strong>{greeting.title}</strong><small>{greeting.id === 'intro' ? '介绍页 · first_mes' : `${greeting.tags || '额外开场白'} · alternate_greetings[${index - 1}]`}</small></span><ChevronRight size={15}/></button>{index < greetings.length - 1 && <button type="button" className="insert-greeting-between" onClick={() => insertGreetingAfter(index)}><Plus size={12}/> 在此处新增</button>}</div>)}</div>
         <div className="router-card"><div className="router-card-head"><span className="eyebrow">LIVE LINK PREVIEW</span><Link2 size={15}/></div><div className="router-preview"><div className="router-title">选择你的开场</div><div className="router-buttons">{activeGreetings.map((greeting, index) => <button key={greeting.id} data-swipe={index + 1} onClick={() => { setSection('greetings'); setSelected(greeting.id); notify(`预览切换到 Swipe ${index + 1}`); }}>{String(index + 1).padStart(2, '0')} · {greeting.title}</button>)}</div></div><small className="router-note"><WandSparkles size={12}/> 将生成正则脚本 + 酒馆助手角色脚本</small></div>
         {section !== 'greetings' && <div className="selected-greeting"><div className="opening-editor-heading"><div className="opening-field-label"><span className="eyebrow">{current.id === 'intro' ? 'INTRODUCTION PAGE' : 'CURRENT OPENING'}</span><span className="field-key">{current.id === 'intro' ? 'first_mes' : `alternate_greetings[${Math.max(0, greetings.findIndex(item => item.id === current.id) - 1)}]`}</span></div><div className="opening-actions">
-          {current.id === 'intro' ? <><button className="icon-button" title="放大编辑与预览" aria-label="放大编辑与预览" onClick={() => setIntroExpanded(true)}><Maximize2 size={15}/></button><button className="button subtle opening-workbench-button" onClick={() => setRegexWorkbenchOpen(true)}><WandSparkles size={14}/> 正则工作台</button></> : <><button className="icon-button" title="上移" aria-label="上移开场白" disabled={greetings.findIndex(item => item.id === current.id) <= 1} onClick={() => moveGreeting(-1)}><ArrowUp size={15}/></button><button className="icon-button" title="下移" aria-label="下移开场白" disabled={greetings.findIndex(item => item.id === current.id) >= greetings.length - 1} onClick={() => moveGreeting(1)}><ArrowDown size={15}/></button><button className="icon-button remove-opening" title="删除开场白" aria-label="删除开场白" onClick={deleteGreeting}><Trash2 size={15}/></button></>}
+          {current.id === 'intro' ? <><button className="icon-button" title="放大编辑与预览" aria-label="放大编辑与预览" onClick={() => setIntroExpanded(true)}><Maximize2 size={15}/></button><button className="button subtle opening-workbench-button" onClick={() => setRegexWorkbenchOpen(true)}><WandSparkles size={14}/> 正则工作台</button></> : <><label className="greeting-active-toggle"><input type="checkbox" checked={current.active} onChange={event => updateDraft(draft => ({ ...draft, greetings: draft.greetings.map(item => item.id === current.id ? { ...item, active: event.target.checked } : item) }))}/><span>{current.active ? '导出中' : '已停用'}</span></label><button className="icon-button" title="上移" aria-label="上移开场白" disabled={greetings.findIndex(item => item.id === current.id) <= 1} onClick={() => moveGreeting(-1)}><ArrowUp size={15}/></button><button className="icon-button" title="下移" aria-label="下移开场白" disabled={greetings.findIndex(item => item.id === current.id) >= greetings.length - 1} onClick={() => moveGreeting(1)}><ArrowDown size={15}/></button><button className="icon-button remove-opening" title="删除开场白" aria-label="删除开场白" onClick={deleteGreeting}><Trash2 size={15}/></button></>}
         </div></div><input className="greeting-title-input" value={current.title} onChange={event => updateGreeting('title', event.target.value)}/><textarea className="greeting-content-input" value={current.content} onChange={event => updateGreeting('content', event.target.value)}/><button className="text-action" onClick={() => notify('开场白已自动保存')}><Check size={14}/> 保存状态正常</button></div>}
       </aside>}
     </main>
@@ -562,7 +614,7 @@ export default function CharacterCardPage() {
         <fieldset className="regex-scope-fieldset"><legend>作用范围</legend>{[[1,'User Input'],[2,'AI Response'],[3,'Slash Commands'],[4,'World Info'],[5,'Reasoning']].map(([value,label]) => <label key={value}><input type="checkbox" checked={activeRegexPlacement.includes(Number(value))} onChange={event => setActiveRegexPlacement(currentPlacement => event.target.checked ? [...new Set([...currentPlacement, Number(value)])].sort((a,b)=>a-b) : currentPlacement.filter(item => item !== Number(value)))}/>{label}</label>)}</fieldset>
         <div className={`regex-workbench-status ${regexPreview.error ? 'error' : ''}`}>{regexPreview.error || `${regexPreview.matchCount} 个匹配 · ${regexPreview.pattern || '等待输入'}`}<span>{regexTarget === 'opening' ? `${regexPreview.swipeNumbers.length} 个 data-swipe · ${regexPreview.sequential ? '编号连续' : '编号检查未通过'}` : '普通状态栏预览 · 不会写入 alternate_greetings'}{regexPreview.filtered ? ' · 预览已过滤危险内容' : ''}</span></div>
         <div className="regex-workbench-preview"><section className="regex-source-pane"><div className="regex-preview-label">替换结果 / 源码</div><pre>{regexPreview.output}</pre></section><section className={`regex-render-pane ${previewDevice}`}><div className="regex-preview-toolbar"><span className="regex-preview-label">HTML 渲染结果</span><div className="regex-device-switch" role="group" aria-label="预览设备"><button type="button" aria-pressed={previewDevice === 'desktop'} className={previewDevice === 'desktop' ? 'active' : ''} onClick={() => setPreviewDevice('desktop')}><Monitor size={15}/> 电脑</button><button type="button" aria-pressed={previewDevice === 'mobile'} className={previewDevice === 'mobile' ? 'active' : ''} onClick={() => setPreviewDevice('mobile')}><Smartphone size={15}/> 手机</button></div></div><div className="regex-workbench-preview-stage"><div className="regex-workbench-html" dangerouslySetInnerHTML={{ __html: regexPreview.html }}/></div></section></div>
-        <div className="scoped-regex-panel"><div><strong>角色专属正则</strong><small>保存后写入当前角色卡的 <code>data.extensions.regex_scripts</code>，会随 PNG/JSON 导出。</small></div><div className="scoped-regex-list">{scopedRegexScripts.length ? scopedRegexScripts.map((script, index) => <button type="button" key={`${String(script.id ?? script.scriptName ?? index)}`} onClick={() => { const target = /状态栏|status/i.test(String(script.scriptName ?? '')) ? 'status' : 'opening'; setRegexTarget(target); if (target === 'status') { setStatusRegexFind(String(script.findRegex ?? '')); setStatusRegexReplace(String(script.replaceString ?? '')); setStatusRegexTrim(Array.isArray(script.trimStrings) ? script.trimStrings.join('\n') : ''); setStatusRegexPlacement(Array.isArray(script.placement) ? script.placement.filter(value => typeof value === 'number') as number[] : [2]); } else { setRegexFind(String(script.findRegex ?? '')); setRegexReplace(String(script.replaceString ?? '')); setRegexTrim(Array.isArray(script.trimStrings) ? script.trimStrings.join('\n') : ''); setRegexPlacement(Array.isArray(script.placement) ? script.placement.filter(value => typeof value === 'number') as number[] : [2]); } }}>{String(script.scriptName ?? `规则 ${index + 1}`)}</button>) : <span className="muted">当前角色还没有保存专属正则</span>}</div><div className="scoped-regex-actions"><button className="button subtle" onClick={saveRegexToCharacter}>保存当前规则到角色</button><button className="button subtle danger-action" disabled={!scopedRegexScripts.some(script => script.scriptName === buildRegexPayload(regexTarget).scriptName)} onClick={removeRegexFromCharacter}>移除当前规则</button></div></div>
+        <div className="scoped-regex-panel"><div><strong>角色专属正则</strong><small>保存后写入当前角色卡的 <code>data.extensions.regex_scripts</code>，会随 PNG/JSON 导出。</small></div><div className="scoped-regex-list">{scopedRegexScripts.length ? scopedRegexScripts.map((script, index) => <button type="button" key={`${String(script.id ?? script.scriptName ?? index)}`} onClick={() => { const target = /状态栏|status/i.test(String(script.scriptName ?? '')) ? 'status' : 'opening'; setRegexEditingIds(currentIds => ({ ...currentIds, [target]: typeof script.id === 'string' || typeof script.id === 'number' ? script.id : null })); setRegexImportedExtras(currentExtras => ({ ...currentExtras, [target]: Object.fromEntries(Object.entries(script).filter(([key]) => !['id', 'scriptName', 'findRegex', 'replaceString', 'trimStrings', 'placement'].includes(key))) as RegexScriptRecord })); setRegexTarget(target); if (target === 'status') { setStatusRegexFind(String(script.findRegex ?? '')); setStatusRegexReplace(String(script.replaceString ?? '')); setStatusRegexTrim(Array.isArray(script.trimStrings) ? script.trimStrings.join('\n') : ''); setStatusRegexPlacement(Array.isArray(script.placement) ? script.placement.filter(value => typeof value === 'number') as number[] : [2]); } else { setRegexFind(String(script.findRegex ?? '')); setRegexReplace(String(script.replaceString ?? '')); setRegexTrim(Array.isArray(script.trimStrings) ? script.trimStrings.join('\n') : ''); setRegexPlacement(Array.isArray(script.placement) ? script.placement.filter(value => typeof value === 'number') as number[] : [2]); } }}>{String(script.scriptName ?? `规则 ${index + 1}`)}</button>) : <span className="muted">当前角色还没有保存专属正则</span>}</div><div className="scoped-regex-actions"><button className="button subtle" onClick={saveRegexToCharacter}>保存当前规则到角色</button><button className="button subtle danger-action" disabled={!scopedRegexScripts.some(script => script.scriptName === buildRegexPayload(regexTarget).scriptName)} onClick={removeRegexFromCharacter}>移除当前规则</button></div></div>
         <footer><span>作用范围仅控制导出配置；当前测试输入与导出规则互相独立。</span><div className="workbench-footer-actions"><button className="button subtle" onClick={exportCurrentRegex}>导出当前规则</button><button className="button primary" onClick={() => setRegexWorkbenchOpen(false)}>完成</button></div></footer>
       </section>
     </div>}
