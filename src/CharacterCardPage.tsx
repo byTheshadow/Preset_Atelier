@@ -398,7 +398,7 @@ export default function CharacterCardPage() {
       if (!button) return;
       const index = Number(button.getAttribute('data-swipe'));
       if (!Number.isInteger(index) || index < 1) return;
-      console.log(`[开场白跳转] 捕获到点击，跳转到 swipe ${index}`);
+      console.log(`[开场白跳转] 捕获到点击，跳转到 swipe \${index}`);
       event.preventDefault();
       event.stopPropagation();
       const context = getContext();
