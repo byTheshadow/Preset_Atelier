@@ -1,16 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check, ChevronRight, FileDown, FileUp, Link2, Plus, Sparkles, WandSparkles } from 'lucide-react';
-import { cardForExport, draftFromCard, normalizeCharacterCard, starterWorkspace, type CharacterDraft, type CharacterWorkspace, type GreetingEditorData, type TavernCardData } from './character-card';
+import { cardForExport, draftFromCard, normalizeCharacterCard, restoreWorkspace, starterWorkspace, type CharacterDraft, type CharacterWorkspace, type GreetingEditorData } from './character-card';
+
+type CharacterTextField = 'name' | 'description' | 'personality' | 'scenario' | 'first_mes' | 'mes_example' | 'creator_notes' | 'system_prompt' | 'post_history_instructions' | 'creator' | 'character_version';
 
 export default function CharacterCardPage() {
   const [workspace, setWorkspace] = useState<CharacterWorkspace>(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem('atelier-character-workspace') || '');
-      if (saved?.activeId && Array.isArray(saved.characters) && saved.characters.length) return saved as CharacterWorkspace;
+      const restored = restoreWorkspace(JSON.parse(localStorage.getItem('atelier-character-workspace') || ''));
+      if (restored) return restored;
     } catch { /* fall through to the starter workspace */ }
     return starterWorkspace();
   });
   const [selected, setSelected] = useState('intro');
+  const [section, setSection] = useState<'basic' | 'advanced'>('basic');
   const [notice, setNotice] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
   const activeDraft = workspace.characters.find(character => character.id === workspace.activeId) ?? workspace.characters[0];
@@ -34,7 +37,7 @@ export default function CharacterCardPage() {
   };
 
   const updateDraft = (updater: (draft: CharacterDraft) => CharacterDraft) => setWorkspace(currentWorkspace => ({ ...currentWorkspace, characters: currentWorkspace.characters.map(draft => draft.id === activeDraft.id ? updater(draft) : draft) }));
-  const updateCard = (key: keyof TavernCardData, value: string) => updateDraft(draft => ({ ...draft, card: { ...draft.card, data: { ...draft.card.data, [key]: value } } }));
+  const updateCard = (key: CharacterTextField, value: string) => updateDraft(draft => ({ ...draft, card: { ...draft.card, data: { ...draft.card.data, [key]: value } } }));
   const updateGreeting = (key: keyof GreetingEditorData, value: string) => updateDraft(draft => ({ ...draft, greetings: draft.greetings.map(item => item.id === selected ? { ...item, [key]: value } : item) }));
   const createCharacter = () => {
     const next = draftFromCard(normalizeCharacterCard({ spec: 'chara_card_v2', spec_version: '2.0', data: { name: '未命名角色', description: '', personality: '', scenario: '', first_mes: '', mes_example: '', creator_notes: '', system_prompt: '', post_history_instructions: '', alternate_greetings: [], tags: [], creator: '', character_version: '1.0', extensions: {} } }));
@@ -56,9 +59,10 @@ export default function CharacterCardPage() {
   const exportFiles = () => {
     const slug = card.data.name.replace(/[^\w\u4e00-\u9fff-]+/g, '-') || 'character-card';
     download(`${slug}.json`, JSON.stringify(buildCard(), null, 2));
-    const regex = { id: 'opening-router', scriptName: `${card.data.name} · 开场白导航`, findRegex: '/<KAI>\\s+([\\s\\S]*?)<\\/KAI>/gi', replaceString: '<div class="opening-list">$1</div>', trimStrings: [], placement: [2], disabled: false, markdownOnly: true, promptOnly: false, runOnEdit: false, substituteRegex: 0, minDepth: null, maxDepth: null };
+    const openingButtons = greetings.slice(1).filter(greeting => greeting.active).map((greeting, index) => `<button class="open-btn" data-swipe="${index + 1}">${String(index + 1).padStart(2, '0')}. ${greeting.title.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char] ?? char)}</button>`).join('');
+    const regex = { id: 'opening-router', scriptName: `${card.data.name} · 开场白导航`, findRegex: '/<KAI>\\s+([\\s\\S]*?)<\\/KAI>/gi', replaceString: `<div class="opening-intro">$1</div><div class="opening-list">${openingButtons}</div>`, trimStrings: [], placement: [2], disabled: false, markdownOnly: true, promptOnly: false, runOnEdit: false, substituteRegex: 0, minDepth: null, maxDepth: null };
     download(`${slug}-regex.json`, JSON.stringify(regex, null, 2));
-    const script = `(function () {\n  const topWin = window.top || window;\n  const topDoc = topWin.document;\n  if (topWin._atelierSwipeListenerBound) return;\n  topWin._atelierSwipeListenerBound = true;\n  topDoc.body.addEventListener('click', async function (event) {\n    const button = event.target.closest('[data-swipe]');\n    if (!button) return;\n    const index = Number(button.getAttribute('data-swipe'));\n    if (!Number.isInteger(index)) return;\n    event.preventDefault();\n    event.stopPropagation();\n    const context = topWin.SillyTavern?.getContext?.();\n    const chat = context?.chat?.[0];\n    if (!context || !chat?.swipes || chat.swipes.length <= index) return;\n    chat.swipe_id = index;\n    chat.mes = chat.swipes[index];\n    await context.saveChat();\n    await context.reloadCurrentChat();\n  }, true);\n})();\n`;
+  const script = `(function () {\n  const topWin = window.top || window;\n  const topDoc = topWin.document;\n  if (topWin._atelierSwipeListenerBound || !topDoc.body) return;\n  topWin._atelierSwipeListenerBound = true;\n  topDoc.body.addEventListener('click', async function (event) {\n    const target = event.target;\n    if (!(target instanceof topWin.Element)) return;\n    const button = target.closest('[data-swipe]');\n    if (!button) return;\n    const index = Number(button.getAttribute('data-swipe'));\n    if (!Number.isInteger(index) || index < 1) return;\n    event.preventDefault();\n    event.stopPropagation();\n    const context = topWin.SillyTavern?.getContext?.();\n    const chat = context?.chat?.[0];\n    if (!context || !chat?.swipes || chat.swipes.length <= index) {\n      topWin.toastr?.warning('对应开场白 swipe 不存在，请确认首条消息已包含该开场白。', '跳转失败');\n      return;\n    }\n    try {\n      chat.swipe_id = index;\n      chat.mes = chat.swipes[index];\n      await context.saveChat();\n      await context.reloadCurrentChat();\n    } catch (error) {\n      console.error('[开场白跳转] 切换失败', error);\n      topWin.toastr?.error('保存或重新加载聊天失败。', '跳转失败');\n    }\n  }, true);\n})();\n`;
     download(`${slug}-tavern-helper.js`, script, 'text/javascript');
     notify('已导出角色卡、正则脚本和酒馆助手脚本');
   };
@@ -84,9 +88,9 @@ export default function CharacterCardPage() {
         <div className="card-nav-label character-library-label"><span>角色草稿</span><button className="icon-button add" onClick={createCharacter} title="新建角色"><Plus size={16}/></button></div>
         <div className="character-list">{workspace.characters.map(character => <button key={character.id} className={`character-row ${character.id === activeDraft.id ? 'active' : ''}`} onClick={() => { setWorkspace(currentWorkspace => ({ ...currentWorkspace, activeId: character.id })); setSelected('intro'); }}><span className="character-dot"/><span>{character.card.data.name || '未命名角色'}</span><small>{character.greetings.length - 1} 开场</small></button>)}</div>
         <div className="card-nav-label">编辑模块</div>
-        <button className="card-nav active"><span className="nav-icon">◇</span> 基本信息 <small>V2</small></button>
-        <button className="card-nav" onClick={() => setSelected('intro')}><span className="nav-icon">✦</span> 开场白 <small>{alternateCount}</small></button>
-        <button className="card-nav"><span className="nav-icon">⌁</span> 高级定义 <small>可选</small></button>
+        <button className={`card-nav ${section === 'basic' ? 'active' : ''}`} onClick={() => setSection('basic')}><span className="nav-icon">◇</span> 基本信息 <small>V2</small></button>
+        <button className="card-nav" onClick={() => { setSection('basic'); setSelected('intro'); }}><span className="nav-icon">✦</span> 开场白 <small>{alternateCount}</small></button>
+        <button className={`card-nav ${section === 'advanced' ? 'active' : ''}`} title="角色级提示词覆盖、示例对话与作者备注" onClick={() => setSection('advanced')}><span className="nav-icon">⌁</span> 高级定义 <small>ⓘ</small></button>
         <button className="card-nav"><span className="nav-icon">▧</span> 角色书 <small>{card.data.character_book?.entries.length ?? 0}</small></button>
         <button className="card-nav delete-character" onClick={deleteCharacter}><span className="nav-icon">×</span> 删除当前角色</button>
         <div className="sidebar-spacer"/>
@@ -94,15 +98,22 @@ export default function CharacterCardPage() {
       </aside>
 
       <section className="panel card-editor-panel">
-        <div className="card-editor-heading"><div><span className="eyebrow">CARD DEFINITION / V2</span><h2>角色卡信息</h2><p>这些内容会随角色卡一起进入 SillyTavern。</p></div><div className="definition-chip"><span className="status-orb"/> 已同步</div></div>
-        <div className="card-fields">
+        <div className="card-editor-heading"><div><span className="eyebrow">CARD DEFINITION / V2</span><h2>{section === 'basic' ? '角色卡信息' : '高级定义'}</h2><p>{section === 'basic' ? '这些内容会随角色卡一起进入 SillyTavern。' : '悬停字段名称可查看用途。提示词覆盖是否生效也取决于 SillyTavern 的偏好设置。'}</p></div><div className="definition-chip"><span className="status-orb"/> 已同步</div></div>
+        {section === 'basic' ? <div className="card-fields">
           <label className="field-wide">角色名<input value={card.data.name} onChange={event => updateCard('name', event.target.value)}/></label>
           <label>创建者<input value={card.data.creator} onChange={event => updateCard('creator', event.target.value)}/></label><label>角色版本<input value={card.data.character_version} onChange={event => updateCard('character_version', event.target.value)}/></label>
           <label className="field-wide">标签<div className="tag-input">{card.data.tags.map(tag => <span key={tag}>#{tag}</span>)}<input aria-label="添加标签" placeholder="输入标签后回车" onKeyDown={event => { if (event.key === 'Enter' && event.currentTarget.value.trim()) { updateDraft(draft => ({ ...draft, card: { ...draft.card, data: { ...draft.card.data, tags: [...draft.card.data.tags, event.currentTarget.value.trim()] } } })); event.currentTarget.value = ''; } }}/></div></label>
           <label className="field-wide">角色描述<textarea value={card.data.description} onChange={event => updateCard('description', event.target.value)}/></label>
           <label className="field-half">性格<textarea value={card.data.personality} onChange={event => updateCard('personality', event.target.value)}/></label>
           <label className="field-half">场景<textarea value={card.data.scenario} onChange={event => updateCard('scenario', event.target.value)}/></label>
-        </div>
+        </div> : <div className="card-fields advanced-fields">
+          <div className="field-group-title field-wide"><strong>提示词覆盖</strong><span>只有在酒馆启用对应角色偏好时生效；{'{{original}}'} 可保留全局提示词。</span></div>
+          <label className="field-wide" title="SillyTavern 字段：system_prompt。角色级主提示词覆盖。">主提示词 <span className="field-key">system_prompt</span><textarea value={card.data.system_prompt} onChange={event => updateCard('system_prompt', event.target.value)} placeholder="留空时使用酒馆全局主提示词。可插入 {{original}}。"/></label>
+          <label className="field-wide" title="SillyTavern 字段：post_history_instructions。角色级历史后指令覆盖。">历史后指令 <span className="field-key">post_history_instructions</span><textarea value={card.data.post_history_instructions} onChange={event => updateCard('post_history_instructions', event.target.value)} placeholder="留空时使用酒馆全局后置指令。可插入 {{original}}。"/></label>
+          <div className="field-group-title field-wide"><strong>作者信息</strong><span>供使用者查看，不作为角色提示词。</span></div>
+          <label className="field-wide" title="SillyTavern 字段：creator_notes。面向角色卡使用者的备注，支持 Markdown / HTML。">创建者备注 <span className="field-key">creator_notes</span><textarea value={card.data.creator_notes} onChange={event => updateCard('creator_notes', event.target.value)} placeholder="写给下载或使用这张卡的人。"/></label>
+          <label className="field-wide" title="SillyTavern 字段：mes_example。角色说话方式示例。">示例对话 <span className="field-key">mes_example</span><textarea value={card.data.mes_example} onChange={event => updateCard('mes_example', event.target.value)} placeholder="使用 <START> 分隔示例对话。"/></label>
+        </div>}
         <div className="card-editor-footer"><span><span className="save-dot"/> 所有字段会保留未知扩展数据</span><span>V2 CHARACTER CARD</span></div>
       </section>
 

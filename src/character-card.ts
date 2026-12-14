@@ -136,6 +136,33 @@ export function starterWorkspace(): CharacterWorkspace {
   return { activeId: character.id, characters: [character] };
 }
 
+export function restoreWorkspace(input: unknown): CharacterWorkspace | null {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
+  const candidate = input as Partial<CharacterWorkspace>;
+  if (!Array.isArray(candidate.characters)) return null;
+  const characters = candidate.characters.flatMap((value): CharacterDraft[] => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
+    const draft = value as Partial<CharacterDraft>;
+    if (typeof draft.id !== 'string' || !draft.card || typeof draft.card !== 'object' || !Array.isArray(draft.greetings)) return [];
+    try {
+      const card = normalizeCharacterCard(draft.card);
+      const greetings = draft.greetings.filter((greeting): greeting is GreetingEditorData => !!greeting && typeof greeting === 'object' && typeof greeting.id === 'string' && typeof greeting.content === 'string').map(greeting => ({
+        id: greeting.id,
+        title: typeof greeting.title === 'string' ? greeting.title : greeting.id,
+        tags: typeof greeting.tags === 'string' ? greeting.tags : '',
+        active: greeting.active !== false,
+        content: greeting.content,
+      }));
+      if (!greetings.length) return [];
+      if (greetings[0].id !== 'intro') greetings.unshift({ id: 'intro', title: '介绍页 / 选择开场', tags: '导航 · 目录', active: true, content: card.data.first_mes });
+      return [{ id: draft.id, card, greetings }];
+    } catch { return []; }
+  });
+  if (!characters.length) return null;
+  const activeId = characters.some(character => character.id === candidate.activeId) ? candidate.activeId! : characters[0].id;
+  return { activeId, characters };
+}
+
 export function cardForExport(draft: CharacterDraft): TavernCardV2 {
   const alternateGreetings = draft.greetings.slice(1).filter(greeting => greeting.active).map(greeting => greeting.content);
   return { ...draft.card, spec: 'chara_card_v2', spec_version: '2.0', data: { ...draft.card.data, first_mes: draft.greetings[0]?.content ?? '', alternate_greetings: alternateGreetings } };
