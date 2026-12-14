@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Check, ChevronRight, FileDown, FileUp, Link2, Plus, Sparkles, WandSparkles } from 'lucide-react';
-import { cardForExport, draftFromCard, normalizeCharacterCard, restoreWorkspace, starterWorkspace, type CharacterDraft, type CharacterWorkspace, type GreetingEditorData } from './character-card';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowDown, ArrowLeft, ArrowUp, Check, ChevronRight, FileDown, FileUp, Link2, Maximize2, Minimize2, Monitor, Plus, Smartphone, Sparkles, Trash2, WandSparkles, X } from 'lucide-react';
+import { cardForExport, draftFromCard, normalizeCharacterCard, restoreWorkspace, starterWorkspace, type CharacterBook, type CharacterBookEntry, type CharacterDraft, type CharacterWorkspace, type GreetingEditorData, type JsonValue } from './character-card';
 
 type CharacterTextField = 'name' | 'description' | 'personality' | 'scenario' | 'first_mes' | 'mes_example' | 'creator_notes' | 'system_prompt' | 'post_history_instructions' | 'creator' | 'character_version';
 
@@ -13,14 +13,77 @@ export default function CharacterCardPage() {
     return starterWorkspace();
   });
   const [selected, setSelected] = useState('intro');
-  const [section, setSection] = useState<'basic' | 'advanced'>('basic');
+  const [section, setSection] = useState<'basic' | 'advanced' | 'book'>('basic');
+  const [selectedEntry, setSelectedEntry] = useState(0);
+  const [bookExtensionsText, setBookExtensionsText] = useState('');
+  const [entryExtensionsText, setEntryExtensionsText] = useState('');
+  const [extensionError, setExtensionError] = useState('');
+  const [introExpanded, setIntroExpanded] = useState(false);
+  const [regexWorkbenchOpen, setRegexWorkbenchOpen] = useState(false);
+  const [regexWorkbenchMaximized, setRegexWorkbenchMaximized] = useState(false);
+  const [previewDevice, setPreviewDevice] = useState<'desktop' | 'mobile'>('desktop');
+  const [regexFind, setRegexFind] = useState('/<KAI>\\s+([\\s\\S]*?)<\\/KAI>/gi');
+  const [regexReplace, setRegexReplace] = useState('<div class="opening-intro">$1</div>\n{{buttons}}');
+  const [regexTrim, setRegexTrim] = useState('');
+  const [regexPlacement, setRegexPlacement] = useState<number[]>([2]);
   const [notice, setNotice] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
   const activeDraft = workspace.characters.find(character => character.id === workspace.activeId) ?? workspace.characters[0];
   const card = activeDraft.card;
   const greetings = activeDraft.greetings;
   const current = greetings.find(item => item.id === selected) ?? greetings[0];
+  const introContent = greetings[0]?.content ?? '';
   const alternateCount = greetings.filter(item => item.id !== 'intro').length;
+  const book = card.data.character_book;
+  const entries = book?.entries ?? [];
+  const entry = entries[selectedEntry];
+  const activeGreetings = greetings.slice(1).filter(greeting => greeting.active);
+  const openingButtons = activeGreetings.map((greeting, index) => `<button class="open-btn" data-swipe="${index + 1}">${String(index + 1).padStart(2, '0')}. ${greeting.title.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char] ?? char)}</button>`).join('');
+  const regexPreview = useMemo(() => {
+    const sanitize = (html: string) => {
+      if (typeof DOMParser === 'undefined') return { html: '', filtered: html.length > 0 };
+      const doc = new DOMParser().parseFromString(`<div>${html}</div>`, 'text/html');
+      const root = doc.body.firstElementChild;
+      if (!root) return { html: '', filtered: true };
+      const before = root.innerHTML;
+      root.querySelectorAll('script,iframe,object,embed,form,link,meta,style').forEach(node => node.remove());
+      root.querySelectorAll('*').forEach(element => [...element.attributes].forEach(attribute => {
+        if (attribute.name.toLowerCase().startsWith('on') || /^(javascript|data):/i.test(attribute.value)) element.removeAttribute(attribute.name);
+      }));
+      return { html: root.innerHTML, filtered: before !== root.innerHTML };
+    };
+    try {
+      const source = regexFind.trim();
+      let pattern: RegExp;
+      if (source.startsWith('/')) {
+        let closing = -1;
+        for (let i = source.length - 1; i > 0; i -= 1) if (source[i] === '/' && source[i - 1] !== '\\') { closing = i; break; }
+        if (closing < 1) throw new Error('Find Regex 的斜杠格式不完整');
+        pattern = new RegExp(source.slice(1, closing), source.slice(closing + 1));
+      } else pattern = new RegExp(source);
+      const trims = regexTrim.split('\n').map(value => value.trim()).filter(Boolean);
+      const replacement = regexReplace.replace(/\{\{buttons\}\}/g, `<div class="opening-list">${openingButtons}</div>`);
+      let matchCount = 0;
+      const output = introContent.replace(pattern, (...args: unknown[]) => {
+        matchCount += 1;
+        const matched = String(args[0] ?? '');
+        const offsetIndex = args.findIndex((value, index) => index > 0 && typeof value === 'number');
+        const captureValues = args.slice(1, offsetIndex < 0 ? undefined : offsetIndex).map(value => String(value ?? ''));
+        const trimmed = trims.reduce((value, item) => value.replaceAll(item, ''), matched);
+        return replacement.replace(/\{\{match\}\}/g, trimmed).replace(/\$\$/g, '$').replace(/\$&/g, trimmed).replace(/\$(\d{1,2})/g, (_, number: string) => captureValues[Number(number) - 1] ?? '');
+      });
+      const sanitized = sanitize(output);
+      const swipeNumbers = [...sanitized.html.matchAll(/data-swipe=["'](\d+)["']/g)].map(match => Number(match[1]));
+      const sequential = swipeNumbers.length === activeGreetings.length && swipeNumbers.every((number, index) => number === index + 1);
+      return { output, html: sanitized.html, filtered: sanitized.filtered, matchCount, pattern: pattern.toString(), error: '', swipeNumbers, sequential };
+    } catch (error) {
+      const sanitized = sanitize(introContent);
+      return { output: introContent, html: sanitized.html, filtered: sanitized.filtered, matchCount: 0, pattern: '', error: error instanceof Error ? error.message : '正则表达式无效', swipeNumbers: [] as number[], sequential: false };
+    }
+  }, [regexFind, regexReplace, regexTrim, introContent, openingButtons, activeGreetings.length]);
+
+  useEffect(() => { setBookExtensionsText(JSON.stringify(book?.extensions ?? {}, null, 2)); }, [activeDraft.id, book?.extensions]);
+  useEffect(() => { setEntryExtensionsText(JSON.stringify(entry?.extensions ?? {}, null, 2)); }, [activeDraft.id, selectedEntry, entry?.extensions]);
 
   useEffect(() => { localStorage.setItem('atelier-character-workspace', JSON.stringify(workspace)); }, [workspace]);
 
@@ -35,10 +98,62 @@ export default function CharacterCardPage() {
     updateDraft(draft => ({ ...draft, greetings: [...draft.greetings, greeting] }));
     setSelected(greeting.id);
   };
+  const deleteGreeting = () => {
+    if (current.id === 'intro') { notify('介绍页固定作为首条消息，不能删除'); return; }
+    if (!window.confirm(`确定删除「${current.title || '未命名开场白'}」吗？`)) return;
+    const index = greetings.findIndex(item => item.id === current.id);
+    updateDraft(draft => ({ ...draft, greetings: draft.greetings.filter(item => item.id !== current.id) }));
+    setSelected(greetings[Math.max(0, index - 1)]?.id ?? 'intro');
+  };
+  const moveGreeting = (direction: -1 | 1) => {
+    const index = greetings.findIndex(item => item.id === current.id);
+    if (index <= 1 && direction < 0 || index < 1 || index >= greetings.length - 1 && direction > 0) return;
+    updateDraft(draft => {
+      const next = [...draft.greetings];
+      [next[index], next[index + direction]] = [next[index + direction], next[index]];
+      return { ...draft, greetings: next };
+    });
+  };
 
   const updateDraft = (updater: (draft: CharacterDraft) => CharacterDraft) => setWorkspace(currentWorkspace => ({ ...currentWorkspace, characters: currentWorkspace.characters.map(draft => draft.id === activeDraft.id ? updater(draft) : draft) }));
   const updateCard = (key: CharacterTextField, value: string) => updateDraft(draft => ({ ...draft, card: { ...draft.card, data: { ...draft.card.data, [key]: value } } }));
   const updateGreeting = (key: keyof GreetingEditorData, value: string) => updateDraft(draft => ({ ...draft, greetings: draft.greetings.map(item => item.id === selected ? { ...item, [key]: value } : item) }));
+  const updateBook = (updater: (current: CharacterBook) => CharacterBook) => updateDraft(draft => {
+    const currentBook = draft.card.data.character_book ?? { extensions: {}, entries: [] };
+    return { ...draft, card: { ...draft.card, data: { ...draft.card.data, character_book: updater(currentBook) } } };
+  });
+  const updateEntry = (updater: (current: CharacterBookEntry) => CharacterBookEntry) => updateBook(currentBook => ({ ...currentBook, entries: currentBook.entries.map((item, index) => index === selectedEntry ? updater(item) : item) }));
+  const setBookExtensions = (text: string) => {
+    setBookExtensionsText(text);
+    setExtensionError('');
+  };
+  const setEntryExtensions = (text: string) => {
+    setEntryExtensionsText(text);
+    setExtensionError('');
+  };
+  const saveBookExtensions = () => {
+    try { const value = JSON.parse(bookExtensionsText); if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(); updateBook(current => ({ ...current, extensions: value as Record<string, JsonValue> })); setExtensionError(''); }
+    catch { setExtensionError('角色书扩展必须是 JSON 对象；保存时会保留上一次有效内容。'); }
+  };
+  const saveEntryExtensions = () => {
+    try { const value = JSON.parse(entryExtensionsText); if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(); updateEntry(current => ({ ...current, extensions: value as Record<string, JsonValue> })); setExtensionError(''); }
+    catch { setExtensionError('条目扩展必须是 JSON 对象；保存时会保留上一次有效内容。'); }
+  };
+  const ensureBook = () => updateDraft(draft => ({ ...draft, card: { ...draft.card, data: { ...draft.card.data, character_book: draft.card.data.character_book ?? { extensions: {}, entries: [] } } } }));
+  const addBookEntry = () => {
+    const next: CharacterBookEntry = { keys: [], content: '', extensions: {}, enabled: true, insertion_order: 100, case_sensitive: false, selective: false, secondary_keys: [], constant: false, position: 'before_char', priority: 10, id: Date.now(), comment: '', name: '新条目' };
+    const nextIndex = entries.length;
+    updateBook(current => ({ ...current, entries: [...current.entries, next] }));
+    setSelectedEntry(nextIndex); setExtensionError('');
+  };
+  const removeBookEntry = () => {
+    if (!entry || !window.confirm(`确定删除条目「${entry.name || entry.comment || `条目 ${selectedEntry + 1}`}」吗？`)) return;
+    updateBook(current => ({ ...current, entries: current.entries.filter((_, index) => index !== selectedEntry) }));
+    setSelectedEntry(Math.max(0, selectedEntry - 1));
+  };
+  const stringList = (value: string[]) => value.join(', ');
+  const parseStringList = (value: string) => value.split(',').map(item => item.trim()).filter(Boolean);
+  const numberValue = (value: string, fallback = 0) => { const parsed = Number(value); return value.trim() === '' || !Number.isFinite(parsed) ? fallback : parsed; };
   const createCharacter = () => {
     const next = draftFromCard(normalizeCharacterCard({ spec: 'chara_card_v2', spec_version: '2.0', data: { name: '未命名角色', description: '', personality: '', scenario: '', first_mes: '', mes_example: '', creator_notes: '', system_prompt: '', post_history_instructions: '', alternate_greetings: [], tags: [], creator: '', character_version: '1.0', extensions: {} } }));
     setWorkspace(currentWorkspace => ({ activeId: next.id, characters: [...currentWorkspace.characters, next] }));
@@ -57,10 +172,16 @@ export default function CharacterCardPage() {
   };
   const buildCard = () => cardForExport(activeDraft);
   const exportFiles = () => {
+    if (!activeGreetings.length) { notify('请先添加至少一条额外开场白，再导出跳转包'); return; }
+    if (regexPreview.error) { notify(`无法导出：${regexPreview.error}`); setRegexWorkbenchOpen(true); return; }
+    if (!regexPreview.matchCount) { notify('介绍页没有匹配 Find Regex；请检查正则规则'); setRegexWorkbenchOpen(true); return; }
+    if (!regexPreview.sequential) { notify('data-swipe 缺失或编号不连续；请在正则工作台检查 Replace With'); setRegexWorkbenchOpen(true); return; }
+    if (!regexPlacement.length) { notify('至少选择一个正则作用范围'); setRegexWorkbenchOpen(true); return; }
+    if (regexPreview.filtered && !window.confirm('预览过滤掉了脚本、危险元素或内联事件。导出文件仍保留原始 HTML，是否继续？')) return;
     const slug = card.data.name.replace(/[^\w\u4e00-\u9fff-]+/g, '-') || 'character-card';
     download(`${slug}.json`, JSON.stringify(buildCard(), null, 2));
-    const openingButtons = greetings.slice(1).filter(greeting => greeting.active).map((greeting, index) => `<button class="open-btn" data-swipe="${index + 1}">${String(index + 1).padStart(2, '0')}. ${greeting.title.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char] ?? char)}</button>`).join('');
-    const regex = { id: 'opening-router', scriptName: `${card.data.name} · 开场白导航`, findRegex: '/<KAI>\\s+([\\s\\S]*?)<\\/KAI>/gi', replaceString: `<div class="opening-intro">$1</div><div class="opening-list">${openingButtons}</div>`, trimStrings: [], placement: [2], disabled: false, markdownOnly: true, promptOnly: false, runOnEdit: false, substituteRegex: 0, minDepth: null, maxDepth: null };
+    const replaceString = regexReplace.replace(/\{\{buttons\}\}/g, `<div class="opening-list">${openingButtons}</div>`);
+    const regex = { id: 'opening-router', scriptName: `${card.data.name} · 开场白导航`, findRegex: regexFind, replaceString, trimStrings: regexTrim.split('\n').map(value => value.trim()).filter(Boolean), placement: regexPlacement, disabled: false, markdownOnly: true, promptOnly: false, runOnEdit: false, substituteRegex: 0, minDepth: null, maxDepth: null };
     download(`${slug}-regex.json`, JSON.stringify(regex, null, 2));
   const script = `(function () {\n  const topWin = window.top || window;\n  const topDoc = topWin.document;\n  if (topWin._atelierSwipeListenerBound || !topDoc.body) return;\n  topWin._atelierSwipeListenerBound = true;\n  topDoc.body.addEventListener('click', async function (event) {\n    const target = event.target;\n    if (!(target instanceof topWin.Element)) return;\n    const button = target.closest('[data-swipe]');\n    if (!button) return;\n    const index = Number(button.getAttribute('data-swipe'));\n    if (!Number.isInteger(index) || index < 1) return;\n    event.preventDefault();\n    event.stopPropagation();\n    const context = topWin.SillyTavern?.getContext?.();\n    const chat = context?.chat?.[0];\n    if (!context || !chat?.swipes || chat.swipes.length <= index) {\n      topWin.toastr?.warning('对应开场白 swipe 不存在，请确认首条消息已包含该开场白。', '跳转失败');\n      return;\n    }\n    try {\n      chat.swipe_id = index;\n      chat.mes = chat.swipes[index];\n      await context.saveChat();\n      await context.reloadCurrentChat();\n    } catch (error) {\n      console.error('[开场白跳转] 切换失败', error);\n      topWin.toastr?.error('保存或重新加载聊天失败。', '跳转失败');\n    }\n  }, true);\n})();\n`;
     download(`${slug}-tavern-helper.js`, script, 'text/javascript');
@@ -91,14 +212,14 @@ export default function CharacterCardPage() {
         <button className={`card-nav ${section === 'basic' ? 'active' : ''}`} onClick={() => setSection('basic')}><span className="nav-icon">◇</span> 基本信息 <small>V2</small></button>
         <button className="card-nav" onClick={() => { setSection('basic'); setSelected('intro'); }}><span className="nav-icon">✦</span> 开场白 <small>{alternateCount}</small></button>
         <button className={`card-nav ${section === 'advanced' ? 'active' : ''}`} title="角色级提示词覆盖、示例对话与作者备注" onClick={() => setSection('advanced')}><span className="nav-icon">⌁</span> 高级定义 <small>ⓘ</small></button>
-        <button className="card-nav"><span className="nav-icon">▧</span> 角色书 <small>{card.data.character_book?.entries.length ?? 0}</small></button>
+        <button className={`card-nav ${section === 'book' ? 'active' : ''}`} onClick={() => { setSection('book'); setSelectedEntry(0); }}><span className="nav-icon">▧</span> 角色书 <small>{book?.entries.length ?? 0}</small></button>
         <button className="card-nav delete-character" onClick={deleteCharacter}><span className="nav-icon">×</span> 删除当前角色</button>
         <div className="sidebar-spacer"/>
         <div className="export-check"><span className="eyebrow">EXPORT READINESS</span><div><Check size={15}/> 角色卡字段完整</div><div><Check size={15}/> {alternateCount} 条开场白已绑定</div><div className="muted-check">○ PNG 封装将在第二阶段开放</div></div>
       </aside>
 
       <section className="panel card-editor-panel">
-        <div className="card-editor-heading"><div><span className="eyebrow">CARD DEFINITION / V2</span><h2>{section === 'basic' ? '角色卡信息' : '高级定义'}</h2><p>{section === 'basic' ? '这些内容会随角色卡一起进入 SillyTavern。' : '悬停字段名称可查看用途。提示词覆盖是否生效也取决于 SillyTavern 的偏好设置。'}</p></div><div className="definition-chip"><span className="status-orb"/> 已同步</div></div>
+        <div className="card-editor-heading"><div><span className="eyebrow">CARD DEFINITION / V2</span><h2>{section === 'basic' ? '角色卡信息' : section === 'advanced' ? '高级定义' : '角色书设置'}</h2><p>{section === 'basic' ? '这些内容会随角色卡一起进入 SillyTavern。' : section === 'advanced' ? '悬停字段名称可查看用途。提示词覆盖是否生效也取决于 SillyTavern 的偏好设置。' : '角色书随角色卡导出；条目和扩展数据会保留在 character_book 中。'}</p></div><div className="definition-chip"><span className="status-orb"/> 已同步</div></div>
         {section === 'basic' ? <div className="card-fields">
           <label className="field-wide">角色名<input value={card.data.name} onChange={event => updateCard('name', event.target.value)}/></label>
           <label>创建者<input value={card.data.creator} onChange={event => updateCard('creator', event.target.value)}/></label><label>角色版本<input value={card.data.character_version} onChange={event => updateCard('character_version', event.target.value)}/></label>
@@ -106,25 +227,74 @@ export default function CharacterCardPage() {
           <label className="field-wide">角色描述<textarea value={card.data.description} onChange={event => updateCard('description', event.target.value)}/></label>
           <label className="field-half">性格<textarea value={card.data.personality} onChange={event => updateCard('personality', event.target.value)}/></label>
           <label className="field-half">场景<textarea value={card.data.scenario} onChange={event => updateCard('scenario', event.target.value)}/></label>
-        </div> : <div className="card-fields advanced-fields">
+        </div> : section === 'advanced' ? <div className="card-fields advanced-fields">
           <div className="field-group-title field-wide"><strong>提示词覆盖</strong><span>只有在酒馆启用对应角色偏好时生效；{'{{original}}'} 可保留全局提示词。</span></div>
           <label className="field-wide" title="SillyTavern 字段：system_prompt。角色级主提示词覆盖。">主提示词 <span className="field-key">system_prompt</span><textarea value={card.data.system_prompt} onChange={event => updateCard('system_prompt', event.target.value)} placeholder="留空时使用酒馆全局主提示词。可插入 {{original}}。"/></label>
           <label className="field-wide" title="SillyTavern 字段：post_history_instructions。角色级历史后指令覆盖。">历史后指令 <span className="field-key">post_history_instructions</span><textarea value={card.data.post_history_instructions} onChange={event => updateCard('post_history_instructions', event.target.value)} placeholder="留空时使用酒馆全局后置指令。可插入 {{original}}。"/></label>
           <div className="field-group-title field-wide"><strong>作者信息</strong><span>供使用者查看，不作为角色提示词。</span></div>
           <label className="field-wide" title="SillyTavern 字段：creator_notes。面向角色卡使用者的备注，支持 Markdown / HTML。">创建者备注 <span className="field-key">creator_notes</span><textarea value={card.data.creator_notes} onChange={event => updateCard('creator_notes', event.target.value)} placeholder="写给下载或使用这张卡的人。"/></label>
           <label className="field-wide" title="SillyTavern 字段：mes_example。角色说话方式示例。">示例对话 <span className="field-key">mes_example</span><textarea value={card.data.mes_example} onChange={event => updateCard('mes_example', event.target.value)} placeholder="使用 <START> 分隔示例对话。"/></label>
-        </div>}
+        </div> : <>
+          {!book && <div className="book-empty"><span>这张角色卡还没有嵌入角色书。</span><button className="button primary" onClick={ensureBook}>创建角色书</button></div>}
+          {book && <div className="card-fields book-fields">
+            <label className="field-wide">角色书名称 <span className="field-key">name</span><input value={book.name ?? ''} onChange={event => updateBook(current => ({ ...current, name: event.target.value }))}/></label>
+            <label className="field-wide">描述 <span className="field-key">description</span><textarea value={book.description ?? ''} onChange={event => updateBook(current => ({ ...current, description: event.target.value }))}/></label>
+            <label>扫描深度 <span className="field-key">scan_depth</span><input type="number" min="0" value={book.scan_depth ?? ''} onChange={event => updateBook(current => ({ ...current, scan_depth: numberValue(event.target.value) }))}/></label>
+            <label>Token 预算 <span className="field-key">token_budget</span><input type="number" min="0" value={book.token_budget ?? ''} onChange={event => updateBook(current => ({ ...current, token_budget: numberValue(event.target.value) }))}/></label>
+            <label className="field-toggle"><input type="checkbox" checked={book.recursive_scanning ?? false} onChange={event => updateBook(current => ({ ...current, recursive_scanning: event.target.checked }))}/> 递归扫描 <span className="field-key">recursive_scanning</span></label>
+            <label className="field-wide">角色书扩展 <span className="field-key">extensions</span><textarea className="json-field" spellCheck={false} value={bookExtensionsText} onChange={event => setBookExtensions(event.target.value)} onBlur={saveBookExtensions}/></label>
+            {extensionError && <p className="extension-error field-wide" role="status">{extensionError}</p>}
+          </div>}
+          {book && <div className="book-entry-strip"><div><strong>条目</strong><small>{entries.length} 条</small></div><button className="icon-button add" onClick={addBookEntry} title="新增条目"><Plus size={16}/></button></div>}
+        </>}
         <div className="card-editor-footer"><span><span className="save-dot"/> 所有字段会保留未知扩展数据</span><span>V2 CHARACTER CARD</span></div>
       </section>
 
-      <aside className="panel greeting-panel">
+      {section === 'book' ? <aside className="panel greeting-panel book-entry-panel">
+        <div className="greeting-heading"><div><span className="eyebrow">CHARACTER BOOK</span><h2>条目 <span className="count">{entries.length}</span></h2></div><button className="icon-button add" onClick={addBookEntry} title="新增条目"><Plus size={18}/></button></div>
+        <p className="muted">每条记录保留官方字段、扩展和导入的未知字段。</p>
+        {!entries.length && <div className="entry-empty">创建第一条条目，设置关键词和插入内容。</div>}
+        <div className="greeting-list book-entry-list">{entries.map((item, index) => <button key={`${item.id ?? 'entry'}-${index}`} className={`greeting-row ${selectedEntry === index ? 'selected' : ''}`} onClick={() => { setSelectedEntry(index); setExtensionError(''); }}><span className="greeting-index">{String(index + 1).padStart(2, '0')}</span><span className="greeting-copy"><strong>{item.name || item.comment || `条目 ${index + 1}`}</strong><small>{item.keys.join('、') || '未设置关键词'}{item.enabled ? '' : ' · 已停用'}</small></span><ChevronRight size={15}/></button>)}</div>
+        {entry && <div className="book-entry-fields card-fields">
+          <label className="field-wide">条目名称 <span className="field-key">name</span><input value={entry.name ?? ''} onChange={event => updateEntry(current => ({ ...current, name: event.target.value }))}/></label>
+          <label className="field-wide">备注 <span className="field-key">comment</span><input value={entry.comment ?? ''} onChange={event => updateEntry(current => ({ ...current, comment: event.target.value }))}/></label>
+          <label className="field-wide">关键词 <span className="field-key">keys</span><input value={stringList(entry.keys)} onChange={event => updateEntry(current => ({ ...current, keys: parseStringList(event.target.value) }))}/></label>
+          <label className="field-wide">次关键词 <span className="field-key">secondary_keys</span><input value={stringList(entry.secondary_keys ?? [])} onChange={event => updateEntry(current => ({ ...current, secondary_keys: parseStringList(event.target.value) }))}/></label>
+          <label className="field-wide">条目内容 <span className="field-key">content</span><textarea value={entry.content} onChange={event => updateEntry(current => ({ ...current, content: event.target.value }))}/></label>
+          <label>插入顺序 <span className="field-key">insertion_order</span><input type="number" value={entry.insertion_order} onChange={event => updateEntry(current => ({ ...current, insertion_order: numberValue(event.target.value) }))}/></label>
+          <label>优先级 <span className="field-key">priority</span><input type="number" value={entry.priority ?? 0} onChange={event => updateEntry(current => ({ ...current, priority: numberValue(event.target.value) }))}/></label>
+          <label>条目 ID <span className="field-key">id</span><input type="number" value={entry.id ?? ''} onChange={event => updateEntry(current => ({ ...current, id: numberValue(event.target.value) }))}/></label>
+          <label>插入位置 <span className="field-key">position</span><select value={entry.position ?? 'before_char'} onChange={event => updateEntry(current => ({ ...current, position: event.target.value as CharacterBookEntry['position'] }))}><option value="before_char">角色定义前</option><option value="after_char">角色定义后</option></select></label>
+          <label className="field-toggle"><input type="checkbox" checked={entry.enabled} onChange={event => updateEntry(current => ({ ...current, enabled: event.target.checked }))}/> 启用 <span className="field-key">enabled</span></label>
+          <label className="field-toggle"><input type="checkbox" checked={entry.constant ?? false} onChange={event => updateEntry(current => ({ ...current, constant: event.target.checked }))}/> 常驻条目 <span className="field-key">constant</span></label>
+          <label className="field-toggle"><input type="checkbox" checked={entry.selective ?? false} onChange={event => updateEntry(current => ({ ...current, selective: event.target.checked }))}/> 次关键词筛选 <span className="field-key">selective</span></label>
+          <label className="field-toggle"><input type="checkbox" checked={entry.case_sensitive ?? false} onChange={event => updateEntry(current => ({ ...current, case_sensitive: event.target.checked }))}/> 区分大小写 <span className="field-key">case_sensitive</span></label>
+          <label className="field-wide">条目扩展 <span className="field-key">extensions</span><textarea className="json-field" spellCheck={false} value={entryExtensionsText} onChange={event => setEntryExtensions(event.target.value)} onBlur={saveEntryExtensions}/></label>
+          {extensionError && <p className="extension-error field-wide" role="status">{extensionError}</p>}
+          <button className="button subtle danger-action field-wide" onClick={removeBookEntry}>删除此条目</button>
+        </div>}
+      </aside> : <aside className="panel greeting-panel">
         <div className="greeting-heading"><div><span className="eyebrow">OPENING ROUTER</span><h2>开场白 <span className="count">{alternateCount}</span></h2></div><button className="icon-button add" onClick={addGreeting} title="新增开场白"><Plus size={18}/></button></div>
         <p className="muted">第一条是介绍页，其余内容会写入 <code>alternate_greetings</code>。</p>
         <div className="greeting-list">{greetings.map((greeting, index) => <button key={greeting.id} className={`greeting-row ${selected === greeting.id ? 'selected' : ''}`} onClick={() => setSelected(greeting.id)}><span className="greeting-index">{String(index).padStart(2, '0')}</span><span className="greeting-copy"><strong>{greeting.title}</strong><small>{greeting.tags}</small></span><ChevronRight size={15}/></button>)}</div>
-        <div className="router-card"><div className="router-card-head"><span className="eyebrow">LIVE LINK PREVIEW</span><Link2 size={15}/></div><div className="router-preview"><div className="router-title">选择你的开场</div><div className="router-buttons">{greetings.slice(1).map((greeting, index) => <button key={greeting.id} data-swipe={index + 1} onClick={() => { setSelected(greeting.id); notify(`预览切换到 Swipe ${index + 1}`); }}>{String(index + 1).padStart(2, '0')} · {greeting.title}</button>)}</div></div><small className="router-note"><WandSparkles size={12}/> 将生成正则脚本 + 酒馆助手角色脚本</small></div>
-        <div className="selected-greeting"><span className="eyebrow">CURRENT OPENING</span><input className="greeting-title-input" value={current.title} onChange={event => updateGreeting('title', event.target.value)}/><textarea className="greeting-content-input" value={current.content} onChange={event => updateGreeting('content', event.target.value)}/><button className="text-action" onClick={() => notify('开场白已自动保存')}><Check size={14}/> 保存状态正常</button></div>
-      </aside>
+        <div className="router-card"><div className="router-card-head"><span className="eyebrow">LIVE LINK PREVIEW</span><Link2 size={15}/></div><div className="router-preview"><div className="router-title">选择你的开场</div><div className="router-buttons">{activeGreetings.map((greeting, index) => <button key={greeting.id} data-swipe={index + 1} onClick={() => { setSelected(greeting.id); notify(`预览切换到 Swipe ${index + 1}`); }}>{String(index + 1).padStart(2, '0')} · {greeting.title}</button>)}</div></div><small className="router-note"><WandSparkles size={12}/> 将生成正则脚本 + 酒馆助手角色脚本</small></div>
+        <div className="selected-greeting"><div className="opening-editor-heading"><span className="eyebrow">{current.id === 'intro' ? 'INTRODUCTION PAGE' : 'CURRENT OPENING'}</span><div className="opening-actions">
+          {current.id === 'intro' ? <><button className="icon-button" title="放大编辑与预览" aria-label="放大编辑与预览" onClick={() => setIntroExpanded(true)}><Maximize2 size={15}/></button><button className="button subtle opening-workbench-button" onClick={() => setRegexWorkbenchOpen(true)}><WandSparkles size={14}/> 正则工作台</button></> : <><button className="icon-button" title="上移" aria-label="上移开场白" disabled={greetings.findIndex(item => item.id === current.id) <= 1} onClick={() => moveGreeting(-1)}><ArrowUp size={15}/></button><button className="icon-button" title="下移" aria-label="下移开场白" disabled={greetings.findIndex(item => item.id === current.id) >= greetings.length - 1} onClick={() => moveGreeting(1)}><ArrowDown size={15}/></button><button className="icon-button remove-opening" title="删除开场白" aria-label="删除开场白" onClick={deleteGreeting}><Trash2 size={15}/></button></>}
+        </div></div><input className="greeting-title-input" value={current.title} onChange={event => updateGreeting('title', event.target.value)}/><textarea className="greeting-content-input" value={current.content} onChange={event => updateGreeting('content', event.target.value)}/><button className="text-action" onClick={() => notify('开场白已自动保存')}><Check size={14}/> 保存状态正常</button></div>
+      </aside>}
     </main>
+    {introExpanded && <div className="card-modal-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setIntroExpanded(false); }}><section className="card-modal intro-modal" role="dialog" aria-modal="true" aria-labelledby="intro-modal-title"><header><div><span className="eyebrow">INTRODUCTION PAGE</span><h2 id="intro-modal-title">放大编辑与预览</h2></div><button className="icon-button" aria-label="关闭" onClick={() => setIntroExpanded(false)}><X size={17}/></button></header><div className="intro-modal-grid"><label>介绍页源码<textarea autoFocus value={greetings[0].content} onChange={event => updateDraft(draft => ({ ...draft, greetings: draft.greetings.map((item, index) => index === 0 ? { ...item, content: event.target.value } : item), card: { ...draft.card, data: { ...draft.card.data, first_mes: event.target.value } } }))}/></label><section><div className="regex-preview-label">安全过滤后的 HTML 预览</div><div className="intro-html-preview" dangerouslySetInnerHTML={{ __html: regexPreview.html }}/>{regexPreview.filtered && <small className="preview-filter-note">预览已移除脚本、危险元素或内联事件。</small>}</section></div><footer><span>预览不会执行脚本；角色卡仍保存原始 HTML 文本。</span><button className="button primary" onClick={() => setIntroExpanded(false)}>完成</button></footer></section></div>}
+    {regexWorkbenchOpen && <div className={`card-modal-backdrop regex-workbench-backdrop ${regexWorkbenchMaximized ? 'maximized' : ''}`} role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setRegexWorkbenchOpen(false); }}>
+      <section className={`card-modal regex-workbench-modal ${regexWorkbenchMaximized ? 'maximized' : ''}`} role="dialog" aria-modal="true" aria-labelledby="regex-modal-title">
+        <header><div><span className="eyebrow">OPENING ROUTER</span><h2 id="regex-modal-title">正则工作台</h2></div><div className="workbench-window-actions"><button className="icon-button" aria-label={regexWorkbenchMaximized ? '退出全屏' : '放大到全屏'} title={regexWorkbenchMaximized ? '退出全屏' : '放大到全屏'} onClick={() => setRegexWorkbenchMaximized(value => !value)}>{regexWorkbenchMaximized ? <Minimize2 size={17}/> : <Maximize2 size={17}/>}</button><button className="icon-button" aria-label="关闭" onClick={() => setRegexWorkbenchOpen(false)}><X size={17}/></button></div></header>
+        <p className="modal-description">实时匹配介绍页、生成开场按钮并预览过滤后的 HTML。导出会使用下方规则。</p>
+        <div className="workbench-controls"><label>Find Regex<input value={regexFind} onChange={event => setRegexFind(event.target.value)} spellCheck={false}/></label><label>Replace With<textarea value={regexReplace} onChange={event => setRegexReplace(event.target.value)} rows={3}/><small>支持 $1、$2、{'{{match}}'}；用 {'{{buttons}}'} 插入开场按钮。</small></label><label>Trim Strings<textarea value={regexTrim} onChange={event => setRegexTrim(event.target.value)} rows={2} placeholder="每行一个要从匹配文本中移除的片段"/></label></div>
+        <fieldset className="regex-scope-fieldset"><legend>作用范围</legend>{[[1,'User Input'],[2,'AI Response'],[3,'Slash Commands'],[4,'World Info'],[5,'Reasoning']].map(([value,label]) => <label key={value}><input type="checkbox" checked={regexPlacement.includes(Number(value))} onChange={event => setRegexPlacement(currentPlacement => event.target.checked ? [...new Set([...currentPlacement, Number(value)])].sort((a,b)=>a-b) : currentPlacement.filter(item => item !== Number(value)))}/>{label}</label>)}</fieldset>
+        <div className={`regex-workbench-status ${regexPreview.error ? 'error' : ''}`}>{regexPreview.error || `${regexPreview.matchCount} 个匹配 · ${regexPreview.pattern || '等待输入'}`}<span>{regexPreview.swipeNumbers.length} 个 data-swipe · {regexPreview.sequential ? '编号连续' : '编号检查未通过'}{regexPreview.filtered ? ' · 预览已过滤危险内容' : ''}</span></div>
+        <div className="regex-workbench-preview"><section className="regex-source-pane"><div className="regex-preview-label">替换结果 / 源码</div><pre>{regexPreview.output}</pre></section><section className={`regex-render-pane ${previewDevice}`}><div className="regex-preview-toolbar"><span className="regex-preview-label">HTML 渲染结果</span><div className="regex-device-switch" role="group" aria-label="预览设备"><button type="button" aria-pressed={previewDevice === 'desktop'} className={previewDevice === 'desktop' ? 'active' : ''} onClick={() => setPreviewDevice('desktop')}><Monitor size={15}/> 电脑</button><button type="button" aria-pressed={previewDevice === 'mobile'} className={previewDevice === 'mobile' ? 'active' : ''} onClick={() => setPreviewDevice('mobile')}><Smartphone size={15}/> 手机</button></div></div><div className="regex-workbench-preview-stage"><div className="regex-workbench-html" dangerouslySetInnerHTML={{ __html: regexPreview.html }}/></div></section></div>
+        <footer><span>作用范围仅控制导出配置；这里始终用当前介绍页测试。</span><button className="button primary" onClick={() => setRegexWorkbenchOpen(false)}>完成</button></footer>
+      </section>
+    </div>}
     {notice && <div className="toast"><Check size={15}/>{notice}</div>}
   </div>;
 }
