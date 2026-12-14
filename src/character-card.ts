@@ -78,6 +78,27 @@ const asString = (value: unknown, fallback = '') => typeof value === 'string' ? 
 const asStringArray = (value: unknown) => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
 const asRecord = (value: unknown): Record<string, JsonValue> => value && typeof value === 'object' && !Array.isArray(value) ? structuredClone(value as Record<string, JsonValue>) : {};
 
+function normalizeCharacterBookEntry(value: unknown, index: number): CharacterBookEntry {
+  const raw = value && typeof value === 'object' && !Array.isArray(value) ? structuredClone(value as Record<string, unknown>) : {};
+  return {
+    ...raw,
+    keys: asStringArray(raw.keys),
+    content: asString(raw.content),
+    extensions: asRecord(raw.extensions),
+    enabled: typeof raw.enabled === 'boolean' ? raw.enabled : true,
+    insertion_order: typeof raw.insertion_order === 'number' && Number.isFinite(raw.insertion_order) ? raw.insertion_order : 100,
+    case_sensitive: typeof raw.case_sensitive === 'boolean' ? raw.case_sensitive : undefined,
+    selective: typeof raw.selective === 'boolean' ? raw.selective : undefined,
+    secondary_keys: asStringArray(raw.secondary_keys),
+    constant: typeof raw.constant === 'boolean' ? raw.constant : undefined,
+    position: raw.position === 'after_char' ? 'after_char' : 'before_char',
+    priority: typeof raw.priority === 'number' && Number.isFinite(raw.priority) ? raw.priority : undefined,
+    id: typeof raw.id === 'number' && Number.isFinite(raw.id) ? raw.id : index,
+    comment: typeof raw.comment === 'string' ? raw.comment : undefined,
+    name: typeof raw.name === 'string' ? raw.name : undefined,
+  };
+}
+
 export function normalizeCharacterCard(input: unknown): TavernCardV2 {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('文件内容不是角色卡 JSON 对象');
   const raw = structuredClone(input) as Record<string, unknown>;
@@ -109,7 +130,7 @@ export function normalizeCharacterCard(input: unknown): TavernCardV2 {
       token_budget: typeof book.token_budget === 'number' ? book.token_budget : undefined,
       recursive_scanning: typeof book.recursive_scanning === 'boolean' ? book.recursive_scanning : undefined,
       extensions: asRecord(book.extensions),
-      entries: Array.isArray(book.entries) ? structuredClone(book.entries) as CharacterBookEntry[] : [],
+      entries: Array.isArray(book.entries) ? book.entries.map((entry, index) => normalizeCharacterBookEntry(entry, index)) : [],
     };
   }
   return { ...raw, spec: 'chara_card_v2', spec_version: '2.0', data: normalized };
