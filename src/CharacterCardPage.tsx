@@ -1,8 +1,45 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowLeft, ArrowUp, Check, ChevronRight, FileDown, FileUp, Link2, Maximize2, Minimize2, Monitor, Plus, Smartphone, Sparkles, Trash2, WandSparkles, X } from 'lucide-react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { ArrowDown, ArrowLeft, ArrowUp, Check, ChevronRight, FileDown, FileUp, Info, Link2, Maximize2, Minimize2, Monitor, Plus, Smartphone, Sparkles, Trash2, WandSparkles, X } from 'lucide-react';
+import { createPortal } from 'react-dom';
 import { cardForExport, draftFromCard, normalizeCharacterCard, restoreWorkspace, starterWorkspace, type CharacterBook, type CharacterBookEntry, type CharacterDraft, type CharacterWorkspace, type GreetingEditorData, type JsonValue } from './character-card';
 
 type CharacterTextField = 'name' | 'description' | 'personality' | 'scenario' | 'first_mes' | 'mes_example' | 'creator_notes' | 'system_prompt' | 'post_history_instructions' | 'creator' | 'character_version';
+
+function FieldHint({ field, description }: { field: string; description: string }) {
+  const id = useId();
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const hideTimer = useRef<number | undefined>(undefined);
+  const [visible, setVisible] = useState(false);
+  const [position, setPosition] = useState({ top: 0, left: 12, above: false });
+  const updatePosition = useCallback(() => {
+    const rect = buttonRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const above = rect.bottom + 150 > window.innerHeight;
+    setPosition({ top: above ? rect.top - 8 : rect.bottom + 8, left: Math.min(Math.max(12, rect.left), Math.max(12, window.innerWidth - 312)), above });
+  }, []);
+  const show = () => {
+    window.clearTimeout(hideTimer.current);
+    updatePosition();
+    setVisible(true);
+  };
+  const hideSoon = () => { hideTimer.current = window.setTimeout(() => setVisible(false), 140); };
+  useEffect(() => {
+    if (!visible) return;
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, true);
+    return () => {
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', updatePosition, true);
+      window.clearTimeout(hideTimer.current);
+    };
+  }, [visible, updatePosition]);
+  return <>
+    <button ref={buttonRef} type="button" className="field-hint-trigger" aria-label={`${field} 字段说明`} aria-describedby={id} onPointerEnter={show} onPointerLeave={hideSoon} onFocus={show} onBlur={() => setVisible(false)} onKeyDown={event => { if (event.key === 'Escape') setVisible(false); }}>
+      <span>{field}</span><Info size={13}/>
+    </button>
+    {typeof document !== 'undefined' && createPortal(<span id={id} role="tooltip" className={`field-hint-tooltip ${visible ? 'visible' : ''}`} style={{ top: position.top, left: position.left, transform: position.above ? 'translateY(-100%)' : undefined }} onPointerEnter={show} onPointerLeave={hideSoon}>{description}</span>, document.body)}
+  </>;
+}
 
 export default function CharacterCardPage() {
   const [workspace, setWorkspace] = useState<CharacterWorkspace>(() => {
@@ -221,19 +258,19 @@ export default function CharacterCardPage() {
       <section className="panel card-editor-panel">
         <div className="card-editor-heading"><div><span className="eyebrow">CARD DEFINITION / V2</span><h2>{section === 'basic' ? '角色卡信息' : section === 'advanced' ? '高级定义' : '角色书设置'}</h2><p>{section === 'basic' ? '这些内容会随角色卡一起进入 SillyTavern。' : section === 'advanced' ? '悬停字段名称可查看用途。提示词覆盖是否生效也取决于 SillyTavern 的偏好设置。' : '角色书随角色卡导出；条目和扩展数据会保留在 character_book 中。'}</p></div><div className="definition-chip"><span className="status-orb"/> 已同步</div></div>
         {section === 'basic' ? <div className="card-fields">
-          <label className="field-wide">角色名<input value={card.data.name} onChange={event => updateCard('name', event.target.value)}/></label>
-          <label>创建者<input value={card.data.creator} onChange={event => updateCard('creator', event.target.value)}/></label><label>角色版本<input value={card.data.character_version} onChange={event => updateCard('character_version', event.target.value)}/></label>
-          <label className="field-wide">标签<div className="tag-input">{card.data.tags.map(tag => <span key={tag}>#{tag}</span>)}<input aria-label="添加标签" placeholder="输入标签后回车" onKeyDown={event => { if (event.key === 'Enter' && event.currentTarget.value.trim()) { updateDraft(draft => ({ ...draft, card: { ...draft.card, data: { ...draft.card.data, tags: [...draft.card.data.tags, event.currentTarget.value.trim()] } } })); event.currentTarget.value = ''; } }}/></div></label>
-          <label className="field-wide">角色描述<textarea value={card.data.description} onChange={event => updateCard('description', event.target.value)}/></label>
-          <label className="field-half">性格<textarea value={card.data.personality} onChange={event => updateCard('personality', event.target.value)}/></label>
-          <label className="field-half">场景<textarea value={card.data.scenario} onChange={event => updateCard('scenario', event.target.value)}/></label>
+          <label className="field-wide">角色名 <span className="field-key">name</span><input value={card.data.name} onChange={event => updateCard('name', event.target.value)}/></label>
+          <label>创建者 <span className="field-key">creator</span><input value={card.data.creator} onChange={event => updateCard('creator', event.target.value)}/></label><label>角色版本 <span className="field-key">character_version</span><input value={card.data.character_version} onChange={event => updateCard('character_version', event.target.value)}/></label>
+          <label className="field-wide">标签 <span className="field-key">tags</span><div className="tag-input">{card.data.tags.map(tag => <span key={tag}>#{tag}</span>)}<input aria-label="添加标签" placeholder="输入标签后回车" onKeyDown={event => { if (event.key === 'Enter' && event.currentTarget.value.trim()) { updateDraft(draft => ({ ...draft, card: { ...draft.card, data: { ...draft.card.data, tags: [...draft.card.data.tags, event.currentTarget.value.trim()] } } })); event.currentTarget.value = ''; } }}/></div></label>
+          <label className="field-wide">角色描述 <span className="field-key">description</span><textarea value={card.data.description} onChange={event => updateCard('description', event.target.value)}/></label>
+          <label className="field-half">性格 <span className="field-key">personality</span><textarea value={card.data.personality} onChange={event => updateCard('personality', event.target.value)}/></label>
+          <label className="field-half">场景 <span className="field-key">scenario</span><textarea value={card.data.scenario} onChange={event => updateCard('scenario', event.target.value)}/></label>
         </div> : section === 'advanced' ? <div className="card-fields advanced-fields">
           <div className="field-group-title field-wide"><strong>提示词覆盖</strong><span>只有在酒馆启用对应角色偏好时生效；{'{{original}}'} 可保留全局提示词。</span></div>
-          <label className="field-wide" title="SillyTavern 字段：system_prompt。角色级主提示词覆盖。">主提示词 <span className="field-key">system_prompt</span><textarea value={card.data.system_prompt} onChange={event => updateCard('system_prompt', event.target.value)} placeholder="留空时使用酒馆全局主提示词。可插入 {{original}}。"/></label>
-          <label className="field-wide" title="SillyTavern 字段：post_history_instructions。角色级历史后指令覆盖。">历史后指令 <span className="field-key">post_history_instructions</span><textarea value={card.data.post_history_instructions} onChange={event => updateCard('post_history_instructions', event.target.value)} placeholder="留空时使用酒馆全局后置指令。可插入 {{original}}。"/></label>
+          <label className="field-wide"><span className="field-caption">主提示词 <FieldHint field="system_prompt" description="角色级主提示词覆盖。启用 Prefer Character Prompt 后，酒馆会优先使用此字段；留空时回退到全局主提示词。插入 {{original}} 可在当前位置保留全局主提示词。"/></span><textarea value={card.data.system_prompt} onChange={event => updateCard('system_prompt', event.target.value)} placeholder="留空时使用酒馆全局主提示词。可插入 {{original}}。"/></label>
+          <label className="field-wide"><span className="field-caption">历史后指令 <FieldHint field="post_history_instructions" description="角色级历史后指令覆盖。启用 Prefer Character Instructions 后，酒馆会优先使用此字段；留空时回退到全局后置指令。插入 {{original}} 可在当前位置保留全局指令。"/></span><textarea value={card.data.post_history_instructions} onChange={event => updateCard('post_history_instructions', event.target.value)} placeholder="留空时使用酒馆全局后置指令。可插入 {{original}}。"/></label>
           <div className="field-group-title field-wide"><strong>作者信息</strong><span>供使用者查看，不作为角色提示词。</span></div>
-          <label className="field-wide" title="SillyTavern 字段：creator_notes。面向角色卡使用者的备注，支持 Markdown / HTML。">创建者备注 <span className="field-key">creator_notes</span><textarea value={card.data.creator_notes} onChange={event => updateCard('creator_notes', event.target.value)} placeholder="写给下载或使用这张卡的人。"/></label>
-          <label className="field-wide" title="SillyTavern 字段：mes_example。角色说话方式示例。">示例对话 <span className="field-key">mes_example</span><textarea value={card.data.mes_example} onChange={event => updateCard('mes_example', event.target.value)} placeholder="使用 <START> 分隔示例对话。"/></label>
+          <label className="field-wide"><span className="field-caption">创建者备注 <FieldHint field="creator_notes" description="写给角色卡使用者看的说明，不参与提示词构建。SillyTavern 的创建者备注区域支持 Markdown 和 HTML。"/></span><textarea value={card.data.creator_notes} onChange={event => updateCard('creator_notes', event.target.value)} placeholder="写给下载或使用这张卡的人。"/></label>
+          <label className="field-wide"><span className="field-caption">示例对话 <FieldHint field="mes_example" description="展示角色的说话方式。多组示例用 <START> 分隔；酒馆会在上下文有空间时加入示例。"/></span><textarea value={card.data.mes_example} onChange={event => updateCard('mes_example', event.target.value)} placeholder="使用 <START> 分隔示例对话。"/></label>
         </div> : <>
           {!book && <div className="book-empty"><span>这张角色卡还没有嵌入角色书。</span><button className="button primary" onClick={ensureBook}>创建角色书</button></div>}
           {book && <div className="card-fields book-fields">
@@ -278,7 +315,7 @@ export default function CharacterCardPage() {
         <p className="muted">第一条是介绍页，其余内容会写入 <code>alternate_greetings</code>。</p>
         <div className="greeting-list">{greetings.map((greeting, index) => <button key={greeting.id} className={`greeting-row ${selected === greeting.id ? 'selected' : ''}`} onClick={() => setSelected(greeting.id)}><span className="greeting-index">{String(index).padStart(2, '0')}</span><span className="greeting-copy"><strong>{greeting.title}</strong><small>{greeting.tags}</small></span><ChevronRight size={15}/></button>)}</div>
         <div className="router-card"><div className="router-card-head"><span className="eyebrow">LIVE LINK PREVIEW</span><Link2 size={15}/></div><div className="router-preview"><div className="router-title">选择你的开场</div><div className="router-buttons">{activeGreetings.map((greeting, index) => <button key={greeting.id} data-swipe={index + 1} onClick={() => { setSelected(greeting.id); notify(`预览切换到 Swipe ${index + 1}`); }}>{String(index + 1).padStart(2, '0')} · {greeting.title}</button>)}</div></div><small className="router-note"><WandSparkles size={12}/> 将生成正则脚本 + 酒馆助手角色脚本</small></div>
-        <div className="selected-greeting"><div className="opening-editor-heading"><span className="eyebrow">{current.id === 'intro' ? 'INTRODUCTION PAGE' : 'CURRENT OPENING'}</span><div className="opening-actions">
+        <div className="selected-greeting"><div className="opening-editor-heading"><div className="opening-field-label"><span className="eyebrow">{current.id === 'intro' ? 'INTRODUCTION PAGE' : 'CURRENT OPENING'}</span><span className="field-key">{current.id === 'intro' ? 'first_mes' : `alternate_greetings[${Math.max(0, greetings.findIndex(item => item.id === current.id) - 1)}]`}</span></div><div className="opening-actions">
           {current.id === 'intro' ? <><button className="icon-button" title="放大编辑与预览" aria-label="放大编辑与预览" onClick={() => setIntroExpanded(true)}><Maximize2 size={15}/></button><button className="button subtle opening-workbench-button" onClick={() => setRegexWorkbenchOpen(true)}><WandSparkles size={14}/> 正则工作台</button></> : <><button className="icon-button" title="上移" aria-label="上移开场白" disabled={greetings.findIndex(item => item.id === current.id) <= 1} onClick={() => moveGreeting(-1)}><ArrowUp size={15}/></button><button className="icon-button" title="下移" aria-label="下移开场白" disabled={greetings.findIndex(item => item.id === current.id) >= greetings.length - 1} onClick={() => moveGreeting(1)}><ArrowDown size={15}/></button><button className="icon-button remove-opening" title="删除开场白" aria-label="删除开场白" onClick={deleteGreeting}><Trash2 size={15}/></button></>}
         </div></div><input className="greeting-title-input" value={current.title} onChange={event => updateGreeting('title', event.target.value)}/><textarea className="greeting-content-input" value={current.content} onChange={event => updateGreeting('content', event.target.value)}/><button className="text-action" onClick={() => notify('开场白已自动保存')}><Check size={14}/> 保存状态正常</button></div>
       </aside>}
