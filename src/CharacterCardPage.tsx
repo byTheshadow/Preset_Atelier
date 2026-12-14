@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type TouchEvent } from 'react';
-import { ArrowDown, ArrowLeft, ArrowUp, Check, ChevronRight, FileDown, FileUp, Info, Link2, Maximize2, Minimize2, Monitor, Plus, Smartphone, Sparkles, Trash2, WandSparkles, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, BookOpen, Check, ChevronRight, FileDown, FileUp, FileText, Info, Link2, Maximize2, Minimize2, Monitor, Plus, Settings2, Smartphone, Sparkles, Trash2, WandSparkles, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { cardForExport, draftFromCard, normalizeCharacterCard, restoreWorkspace, starterWorkspace, type CharacterBook, type CharacterBookEntry, type CharacterDraft, type CharacterWorkspace, type GreetingEditorData, type JsonValue } from './character-card';
 
 type CharacterTextField = 'name' | 'description' | 'personality' | 'scenario' | 'first_mes' | 'mes_example' | 'creator_notes' | 'system_prompt' | 'post_history_instructions' | 'creator' | 'character_version';
+type RegexScriptRecord = Record<string, JsonValue>;
 
 function FieldHint({ field, description }: { field: string; description: string }) {
   const id = useId();
@@ -58,6 +59,7 @@ export default function CharacterCardPage() {
   const [introExpanded, setIntroExpanded] = useState(false);
   const [regexWorkbenchOpen, setRegexWorkbenchOpen] = useState(false);
   const [regexWorkbenchMaximized, setRegexWorkbenchMaximized] = useState(false);
+  const [regexTestExpanded, setRegexTestExpanded] = useState(false);
   const [previewDevice, setPreviewDevice] = useState<'desktop' | 'mobile'>('desktop');
   const [regexFind, setRegexFind] = useState('/<KAI>\\s+([\\s\\S]*?)<\\/KAI>/gi');
   const [regexReplace, setRegexReplace] = useState('<div class="opening-intro">$1</div>\n{{buttons}}');
@@ -69,9 +71,12 @@ export default function CharacterCardPage() {
   const [statusRegexReplace, setStatusRegexReplace] = useState('<span class="status-chip"><b>$1</b> $2</span>');
   const [statusRegexTrim, setStatusRegexTrim] = useState('');
   const [statusRegexPlacement, setStatusRegexPlacement] = useState<number[]>([2]);
+  const [regexImportedExtras, setRegexImportedExtras] = useState<{ opening: RegexScriptRecord; status: RegexScriptRecord }>({ opening: {}, status: {} });
   const [notice, setNotice] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
+  const regexFileRef = useRef<HTMLInputElement>(null);
   const greetingTouchStart = useRef<{ x: number; y: number } | null>(null);
+  const [draggingGreetingId, setDraggingGreetingId] = useState<string | null>(null);
   const activeDraft = workspace.characters.find(character => character.id === workspace.activeId) ?? workspace.characters[0];
   const card = activeDraft.card;
   const greetings = activeDraft.greetings;
@@ -150,6 +155,31 @@ export default function CharacterCardPage() {
     const greeting: GreetingEditorData = { id: `greeting-${next}`, title: `未命名开场白 ${next}`, tags: '新开场', active: true, content: '在这里编写新的开场白……' };
     updateDraft(draft => ({ ...draft, greetings: [...draft.greetings, greeting] }));
     setSelected(greeting.id);
+  };
+  const insertGreetingAfter = (index: number) => {
+    const next: GreetingEditorData = { id: `greeting-${crypto.randomUUID()}`, title: `未命名开场白 ${greetings.length}`, tags: '新开场', active: true, content: '在这里编写新的开场白……' };
+    updateDraft(draft => {
+      const nextGreetings = [...draft.greetings];
+      nextGreetings.splice(Math.max(0, Math.min(index + 1, nextGreetings.length)), 0, next);
+      return { ...draft, greetings: nextGreetings };
+    });
+    setSection('greetings');
+    setSelected(next.id);
+  };
+  const reorderGreeting = (sourceId: string, targetIndex: number) => {
+    const sourceIndex = greetings.findIndex(item => item.id === sourceId);
+    if (sourceIndex <= 0 || targetIndex <= 0 || sourceIndex === targetIndex) return;
+    updateDraft(draft => {
+      const next = [...draft.greetings];
+      const [moved] = next.splice(sourceIndex, 1);
+      next.splice(Math.max(1, Math.min(targetIndex, next.length)), 0, moved);
+      return { ...draft, greetings: next };
+    });
+    setDraggingGreetingId(null);
+  };
+  const updateRegexTestInput = (value: string) => {
+    if (regexTarget === 'status') setStatusBarInput(value);
+    else updateDraft(draft => ({ ...draft, greetings: draft.greetings.map((item, index) => index === 0 ? { ...item, content: value } : item), card: { ...draft.card, data: { ...draft.card.data, first_mes: value } } }));
   };
   const deleteGreeting = () => {
     if (current.id === 'intro') { notify('介绍页固定作为首条消息，不能删除'); return; }
@@ -243,6 +273,55 @@ export default function CharacterCardPage() {
     const anchor = document.createElement('a'); anchor.href = url; anchor.download = filename; anchor.click(); URL.revokeObjectURL(url);
   };
   const buildCard = () => cardForExport(activeDraft);
+  const buildSwipeHelperScript = () => `(function () {
+  const topWin = window.top || window;
+  const topDoc = topWin.document;
+  function bindSwipeListener() {
+    if (topWin._atelierSwipeListenerBound || !topDoc.body) return;
+    topWin._atelierSwipeListenerBound = true;
+    topDoc.body.addEventListener('click', async function (event) {
+      const target = event.target;
+      if (!(target instanceof topWin.Element)) return;
+      const button = target.closest('[data-swipe]');
+      if (!button) return;
+      const index = Number(button.getAttribute('data-swipe'));
+      if (!Number.isInteger(index) || index < 1) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const context = topWin.SillyTavern?.getContext?.();
+      const chat = context?.chat?.[0];
+      if (!context || !chat?.swipes || chat.swipes.length <= index) {
+        topWin.toastr?.warning('对应开场白 swipe 不存在，请确认首条消息已包含该开场白。', '跳转失败');
+        return;
+      }
+      try {
+        chat.swipe_id = index;
+        chat.mes = chat.swipes[index];
+        await context.saveChat();
+        await context.reloadCurrentChat();
+      } catch (error) {
+        console.error('[开场白跳转] 切换失败', error);
+        topWin.toastr?.error('保存或重新加载聊天失败。', '跳转失败');
+      }
+    }, true);
+  }
+  if (topDoc.body) bindSwipeListener();
+  else topDoc.addEventListener('DOMContentLoaded', bindSwipeListener, { once: true });
+})();
+`;
+  const buildTavernHelperScript = (content: string) => ({
+    type: 'script', enabled: true, name: `${card.data.name} · 开场白跳转`, id: crypto.randomUUID(), content,
+    info: '由角色卡工坊生成：点击介绍页中的 data-swipe 按钮切换首条消息。',
+    button: { enabled: false, buttons: [] }, data: {}, export_with: { data: true, button: true },
+  });
+  const buildRegexPayload = (target: 'opening' | 'status') => {
+    const findRegex = target === 'opening' ? regexFind : statusRegexFind;
+    const replaceString = target === 'opening' ? regexReplace.replace(/\{\{buttons\}\}/g, `<div class="opening-list">${openingButtons}</div>`) : statusRegexReplace.replace(/\{\{buttons\}\}/g, '');
+    const trimStrings = (target === 'opening' ? regexTrim : statusRegexTrim).split('\n').map(value => value.trim()).filter(Boolean);
+    const placement = target === 'opening' ? regexPlacement : statusRegexPlacement;
+    const extras = regexImportedExtras[target];
+    return { ...extras, id: crypto.randomUUID(), scriptName: `${card.data.name} · ${target === 'opening' ? '开场白导航' : '状态栏美化'}`, findRegex, replaceString, trimStrings, placement, disabled: typeof extras.disabled === 'boolean' ? extras.disabled : false, markdownOnly: typeof extras.markdownOnly === 'boolean' ? extras.markdownOnly : true, promptOnly: typeof extras.promptOnly === 'boolean' ? extras.promptOnly : false, runOnEdit: typeof extras.runOnEdit === 'boolean' ? extras.runOnEdit : target === 'status', substituteRegex: typeof extras.substituteRegex === 'number' ? extras.substituteRegex : 0, minDepth: typeof extras.minDepth === 'number' || extras.minDepth === null ? extras.minDepth : null, maxDepth: typeof extras.maxDepth === 'number' || extras.maxDepth === null ? extras.maxDepth : null };
+  };
   const exportFiles = () => {
     if (regexTarget !== 'opening') { setRegexTarget('opening'); setRegexWorkbenchOpen(true); notify('联动包导出使用介绍页规则；请先检查介绍页开场按钮规则'); return; }
     if (!activeGreetings.length) { notify('请先添加至少一条额外开场白，再导出跳转包'); return; }
@@ -252,21 +331,43 @@ export default function CharacterCardPage() {
     if (!regexPlacement.length) { notify('至少选择一个正则作用范围'); setRegexWorkbenchOpen(true); return; }
     if (regexPreview.filtered && !window.confirm('预览过滤掉了脚本、危险元素或内联事件。导出文件仍保留原始 HTML，是否继续？')) return;
     const slug = card.data.name.replace(/[^\w\u4e00-\u9fff-]+/g, '-') || 'character-card';
-    download(`${slug}.json`, JSON.stringify(buildCard(), null, 2));
-    const replaceString = regexReplace.replace(/\{\{buttons\}\}/g, `<div class="opening-list">${openingButtons}</div>`);
-    const regex = { id: crypto.randomUUID(), scriptName: `${card.data.name} · 开场白导航`, findRegex: regexFind, replaceString, trimStrings: regexTrim.split('\n').map(value => value.trim()).filter(Boolean), placement: regexPlacement, disabled: false, markdownOnly: true, promptOnly: false, runOnEdit: false, substituteRegex: 0, minDepth: null, maxDepth: null };
+    const script = buildSwipeHelperScript();
+    const regex = buildRegexPayload('opening');
+    const exportedCard = buildCard();
+    const existingTavernHelper = exportedCard.data.extensions.tavern_helper;
+    const helperStore = existingTavernHelper && typeof existingTavernHelper === 'object' && !Array.isArray(existingTavernHelper) ? existingTavernHelper as Record<string, JsonValue> : {};
+    const existingScripts = Array.isArray(helperStore.scripts) ? helperStore.scripts : [];
+    const existingRegexScripts = Array.isArray(exportedCard.data.extensions.regex_scripts) ? exportedCard.data.extensions.regex_scripts : [];
+    const cardWithHelper = { ...exportedCard, data: { ...exportedCard.data, extensions: { ...exportedCard.data.extensions, tavern_helper: { ...helperStore, scripts: [...existingScripts.filter(item => !(item && typeof item === 'object' && 'name' in item && item.name === `${card.data.name} · 开场白跳转`)), buildTavernHelperScript(script)] }, regex_scripts: [...existingRegexScripts.filter(item => !(item && typeof item === 'object' && 'scriptName' in item && item.scriptName === regex.scriptName)), regex] } } };
+    download(`${slug}.json`, JSON.stringify(cardWithHelper, null, 2));
     download(`${slug}-regex.json`, JSON.stringify(regex, null, 2));
-  const script = `(function () {\n  const topWin = window.top || window;\n  const topDoc = topWin.document;\n  function bindSwipeListener() {\n    if (topWin._atelierSwipeListenerBound || !topDoc.body) return;\n    topWin._atelierSwipeListenerBound = true;\n    topDoc.body.addEventListener('click', async function (event) {\n    const target = event.target;\n    if (!(target instanceof topWin.Element)) return;\n    const button = target.closest('[data-swipe]');\n    if (!button) return;\n    const index = Number(button.getAttribute('data-swipe'));\n    if (!Number.isInteger(index) || index < 1) return;\n    event.preventDefault();\n    event.stopPropagation();\n    const context = topWin.SillyTavern?.getContext?.();\n    const chat = context?.chat?.[0];\n    if (!context || !chat?.swipes || chat.swipes.length <= index) {\n      topWin.toastr?.warning('对应开场白 swipe 不存在，请确认首条消息已包含该开场白。', '跳转失败');\n      return;\n    }\n    try {\n      chat.swipe_id = index;\n      chat.mes = chat.swipes[index];\n      await context.saveChat();\n      await context.reloadCurrentChat();\n    } catch (error) {\n      console.error('[开场白跳转] 切换失败', error);\n      topWin.toastr?.error('保存或重新加载聊天失败。', '跳转失败');\n    }\n    }, true);\n  }\n  if (topDoc.body) bindSwipeListener();\n  else topDoc.addEventListener('DOMContentLoaded', bindSwipeListener, { once: true });\n})();\n`;
+
     download(`${slug}-tavern-helper.js`, script, 'text/javascript');
-    notify('已导出角色卡、正则脚本和酒馆助手脚本');
+    notify('已导出角色卡（内置正则与酒馆助手脚本）及独立脚本文件');
   };
   const exportCurrentRegex = () => {
     if (regexPreview.error) { notify(`无法导出：${regexPreview.error}`); return; }
     const slug = card.data.name.replace(/[^\w\u4e00-\u9fff-]+/g, '-') || 'character-card';
-    const replaceString = activeRegexReplace.replace(/\{\{buttons\}\}/g, regexTarget === 'opening' ? `<div class="opening-list">${openingButtons}</div>` : '');
-    const regex = { id: crypto.randomUUID(), scriptName: `${card.data.name} · ${regexTarget === 'opening' ? '开场白导航' : '状态栏美化'}`, findRegex: activeRegexFind, replaceString, trimStrings: activeRegexTrim.split('\n').map(value => value.trim()).filter(Boolean), placement: activeRegexPlacement, disabled: false, markdownOnly: true, promptOnly: false, runOnEdit: regexTarget === 'status', substituteRegex: 0, minDepth: null, maxDepth: null };
+    const regex = buildRegexPayload(regexTarget);
     download(`${slug}-${regexTarget === 'opening' ? 'opening' : 'status'}-regex.json`, JSON.stringify(regex, null, 2));
     notify(`已导出${regexTarget === 'opening' ? '开场白' : '状态栏'}正则规则`);
+  };
+  const importRegex = async (file?: File) => {
+    if (!file) return;
+    try {
+      const parsed: unknown = JSON.parse(await file.text());
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('只支持单个 SillyTavern Regex JSON 对象');
+      const source = parsed as Record<string, unknown>;
+      if (typeof source.findRegex !== 'string' || typeof source.replaceString !== 'string' || !Array.isArray(source.trimStrings) || !source.trimStrings.every(item => typeof item === 'string') || !Array.isArray(source.placement) || !source.placement.every(item => Number.isInteger(item))) throw new Error('缺少 SillyTavern Regex 必需字段');
+      const target = typeof source.scriptName === 'string' && /状态栏|status/i.test(source.scriptName) ? 'status' : 'opening';
+      const extras = Object.fromEntries(Object.entries(source).filter(([key]) => !['id', 'scriptName', 'findRegex', 'replaceString', 'trimStrings', 'placement'].includes(key))) as RegexScriptRecord;
+      setRegexImportedExtras(currentExtras => ({ ...currentExtras, [target]: extras }));
+      setRegexTarget(target);
+      if (target === 'status') { setStatusRegexFind(source.findRegex); setStatusRegexReplace(source.replaceString); setStatusRegexTrim(source.trimStrings.join('\n')); setStatusRegexPlacement(source.placement as number[]); }
+      else { setRegexFind(source.findRegex); setRegexReplace(source.replaceString); setRegexTrim(source.trimStrings.join('\n')); setRegexPlacement(source.placement as number[]); }
+      notify(`已导入${target === 'status' ? '状态栏' : '介绍页'}正则规则`);
+    } catch (error) { notify(error instanceof Error ? `正则导入失败：${error.message}` : '正则导入失败：文件格式不正确'); }
+    if (regexFileRef.current) regexFileRef.current.value = '';
   };
   const importCard = async (file?: File) => {
     if (!file) return;
@@ -290,13 +391,13 @@ export default function CharacterCardPage() {
         <div className="card-nav-label character-library-label"><span>角色草稿</span><button className="icon-button add" onClick={createCharacter} title="新建角色"><Plus size={16}/></button></div>
         <div className="character-list">{workspace.characters.map(character => <button key={character.id} className={`character-row ${character.id === activeDraft.id ? 'active' : ''}`} onClick={() => { setWorkspace(currentWorkspace => ({ ...currentWorkspace, activeId: character.id })); setSelected('intro'); }}><span className="character-dot"/><span>{character.card.data.name || '未命名角色'}</span><small>{character.greetings.length - 1} 开场</small></button>)}</div>
         <div className="card-nav-label">编辑模块</div>
-        <button className={`card-nav ${section === 'basic' ? 'active' : ''}`} onClick={() => setSection('basic')}><span className="nav-icon">◇</span> 基本信息 <small>V2</small></button>
-        <button className={`card-nav ${section === 'greetings' ? 'active' : ''}`} onClick={() => setSection('greetings')}><span className="nav-icon">✦</span> 开场白 <small>{alternateCount}</small></button>
-        <button className={`card-nav ${section === 'advanced' ? 'active' : ''}`} title="角色级提示词覆盖、示例对话与作者备注" onClick={() => setSection('advanced')}><span className="nav-icon">⌁</span> 高级定义 <small>ⓘ</small></button>
-        <button className={`card-nav ${section === 'book' ? 'active' : ''}`} onClick={() => { setSection('book'); setSelectedEntry(0); }}><span className="nav-icon">▧</span> 角色书 <small>{book?.entries.length ?? 0}</small></button>
-        <button className="card-nav delete-character" onClick={deleteCharacter}><span className="nav-icon">×</span> 删除当前角色</button>
+        <button className={`card-nav ${section === 'basic' ? 'active' : ''}`} onClick={() => setSection('basic')}><span className="nav-icon"><FileText size={16}/></span> 基本信息 <small>V2</small></button>
+        <button className={`card-nav ${section === 'greetings' ? 'active' : ''}`} onClick={() => setSection('greetings')}><span className="nav-icon"><Sparkles size={16}/></span> 开场白 <small>{alternateCount}</small></button>
+        <button className={`card-nav ${section === 'advanced' ? 'active' : ''}`} title="角色级提示词覆盖、示例对话与作者备注" onClick={() => setSection('advanced')}><span className="nav-icon"><Settings2 size={16}/></span> 高级定义 <small>说明</small></button>
+        <button className={`card-nav ${section === 'book' ? 'active' : ''}`} onClick={() => { setSection('book'); setSelectedEntry(0); }}><span className="nav-icon"><BookOpen size={16}/></span> 角色书 <small>{book?.entries.length ?? 0}</small></button>
+        <button className="card-nav delete-character" onClick={deleteCharacter}><span className="nav-icon"><Trash2 size={16}/></span> 删除当前角色</button>
         <div className="sidebar-spacer"/>
-        <div className="export-check"><span className="eyebrow">EXPORT READINESS</span><div><Check size={15}/> 角色卡字段完整</div><div><Check size={15}/> {alternateCount} 条开场白已绑定</div><div className="muted-check">○ PNG 封装将在第二阶段开放</div></div>
+        <div className="export-check"><span className="eyebrow">EXPORT READINESS</span><div><Check size={15}/> 角色卡字段完整</div><div><Check size={15}/> {alternateCount} 条开场白已绑定</div><div><Check size={15}/> Tavern Helper 脚本随卡导出</div><div className="muted-check">○ PNG 封装将在第二阶段开放</div></div>
       </aside>
 
       <section className="panel card-editor-panel">
@@ -314,9 +415,9 @@ export default function CharacterCardPage() {
             <div className="greeting-card-meta"><span className="greeting-card-kind">{current.id === 'intro' ? 'INTRODUCTION PAGE' : 'ALTERNATE GREETING'}</span><span className="field-key">{current.id === 'intro' ? 'first_mes' : `alternate_greetings[${Math.max(0, greetings.findIndex(item => item.id === current.id) - 1)}]`}</span></div>
             {current.id === 'intro' ? <input className="greeting-title-input" value={current.title} onChange={event => updateGreeting('title', event.target.value)} aria-label="介绍页标题"/> : <input className="greeting-title-input" value={current.title} onChange={event => updateGreeting('title', event.target.value)} aria-label="开场白标题"/>}
             <textarea className="greeting-content-input greeting-stage-content" value={current.content} onChange={event => updateGreeting('content', event.target.value)} aria-label="开场白正文"/>
-            <div className="greeting-card-actions"><span className="muted">{current.id === 'intro' ? '介绍页不会占用 alternate_greetings 序号。' : `导出序号：Swipe ${Math.max(1, greetings.findIndex(item => item.id === current.id))}`}</span><div className="opening-actions">{current.id === 'intro' ? <><button className="icon-button" title="放大编辑与预览" aria-label="放大编辑与预览" onClick={() => setIntroExpanded(true)}><Maximize2 size={15}/></button><button className="button subtle opening-workbench-button" onClick={() => setRegexWorkbenchOpen(true)}><WandSparkles size={14}/> 正则工作台</button></> : <><button className="icon-button" title="上移" aria-label="上移开场白" disabled={greetings.findIndex(item => item.id === current.id) <= 1} onClick={() => moveGreeting(-1)}><ArrowUp size={15}/></button><button className="icon-button" title="下移" aria-label="下移开场白" disabled={greetings.findIndex(item => item.id === current.id) >= greetings.length - 1} onClick={() => moveGreeting(1)}><ArrowDown size={15}/></button><button className="icon-button remove-opening" title="删除开场白" aria-label="删除开场白" onClick={deleteGreeting}><Trash2 size={15}/></button></>}</div></div>
+            <div className="greeting-card-actions"><span className="muted">{current.id === 'intro' ? '介绍页不会占用 alternate_greetings 序号。' : `导出序号：Swipe ${Math.max(1, greetings.findIndex(item => item.id === current.id))}`}</span><div className="opening-actions"><button className="button subtle insert-greeting-button" onClick={() => insertGreetingAfter(greetings.findIndex(item => item.id === current.id))}><Plus size={13}/> {current.id === 'intro' ? '新增开场白' : '在此后新增'}</button>{current.id === 'intro' ? <><button className="icon-button" title="放大编辑与预览" aria-label="放大编辑与预览" onClick={() => setIntroExpanded(true)}><Maximize2 size={15}/></button><button className="button subtle opening-workbench-button" onClick={() => setRegexWorkbenchOpen(true)}><WandSparkles size={14}/> 正则工作台</button></> : <><button className="icon-button" title="上移" aria-label="上移开场白" disabled={greetings.findIndex(item => item.id === current.id) <= 1} onClick={() => moveGreeting(-1)}><ArrowUp size={15}/></button><button className="icon-button" title="下移" aria-label="下移开场白" disabled={greetings.findIndex(item => item.id === current.id) >= greetings.length - 1} onClick={() => moveGreeting(1)}><ArrowDown size={15}/></button><button className="icon-button remove-opening" title="删除开场白" aria-label="删除开场白" onClick={deleteGreeting}><Trash2 size={15}/></button></>}</div></div>
           </div>
-          <div className="greeting-pager" aria-label="开场白分页"><button className="icon-button" type="button" aria-label="上一条开场白" onClick={() => navigateGreeting(-1)} disabled={greetings.findIndex(item => item.id === current.id) <= 0}><ArrowLeft size={16}/></button>{greetings.map((greeting, index) => <button type="button" key={greeting.id} className={`greeting-page-button ${greeting.id === current.id ? 'active' : ''}`} aria-label={`跳转到${index === 0 ? '介绍页' : `第 ${index} 条开场白`}`} aria-current={greeting.id === current.id ? 'page' : undefined} onClick={() => setSelected(greeting.id)}>{String(index).padStart(2, '0')}</button>)}<button className="icon-button" type="button" aria-label="下一条开场白" onClick={() => navigateGreeting(1)} disabled={greetings.findIndex(item => item.id === current.id) >= greetings.length - 1}><ChevronRight size={16}/></button></div>
+          <div className="greeting-pager" aria-label="开场白分页"><button className="icon-button" type="button" aria-label="上一条开场白" onClick={() => navigateGreeting(-1)} disabled={greetings.findIndex(item => item.id === current.id) <= 0}><ArrowLeft size={16}/></button>{greetings.map((greeting, index) => <button draggable={index > 0} onDragStart={() => index > 0 && setDraggingGreetingId(greeting.id)} onDragOver={event => { if (draggingGreetingId && index > 0) event.preventDefault(); }} onDrop={() => draggingGreetingId && reorderGreeting(draggingGreetingId, index)} onDragEnd={() => setDraggingGreetingId(null)} type="button" key={greeting.id} className={`greeting-page-button ${greeting.id === current.id ? 'active' : ''} ${draggingGreetingId === greeting.id ? 'dragging' : ''}`} aria-label={`跳转到${index === 0 ? '介绍页' : `第 ${index} 条开场白`}`} aria-current={greeting.id === current.id ? 'page' : undefined} onClick={() => setSelected(greeting.id)}>{String(index).padStart(2, '0')}</button>)}<button className="icon-button" type="button" aria-label="下一条开场白" onClick={() => navigateGreeting(1)} disabled={greetings.findIndex(item => item.id === current.id) >= greetings.length - 1}><ChevronRight size={16}/></button></div>
           <p className="greeting-swipe-hint">可左右滑动切换，也可以使用分页按钮或键盘焦点操作。</p>
         </div> : section === 'advanced' ? <div className="card-fields advanced-fields">
           <div className="field-group-title field-wide"><strong>提示词覆盖</strong><span>只有在酒馆启用对应角色偏好时生效；{'{{original}}'} 可保留全局提示词。</span></div>
@@ -351,7 +452,7 @@ export default function CharacterCardPage() {
           <label className="field-wide">备注 <span className="field-key">comment</span><input value={entry.comment ?? ''} onChange={event => updateEntry(current => ({ ...current, comment: event.target.value }))}/></label>
           <label className="field-wide">关键词 <span className="field-key">keys</span><input value={stringList(entry.keys)} onChange={event => updateEntry(current => ({ ...current, keys: parseStringList(event.target.value) }))}/></label>
           <label className="field-wide">次关键词 <span className="field-key">secondary_keys</span><input value={stringList(entry.secondary_keys ?? [])} onChange={event => updateEntry(current => ({ ...current, secondary_keys: parseStringList(event.target.value) }))}/></label>
-          <label className="field-wide">条目内容 <span className="field-key">content</span><textarea value={entry.content} onChange={event => updateEntry(current => ({ ...current, content: event.target.value }))}/></label>
+          <label className="field-wide entry-content-field"><span className="entry-content-heading">条目内容 <span className="field-key">content</span></span><small>这里填写命中关键词后注入提示词的正文；条目名称和备注只用于管理。</small><textarea aria-label="条目内容" placeholder="输入该条目要注入提示词的正文内容" value={entry.content} onChange={event => updateEntry(current => ({ ...current, content: event.target.value }))}/></label>
           <label>插入顺序 <span className="field-key">insertion_order</span><input type="number" value={entry.insertion_order} onChange={event => updateEntry(current => ({ ...current, insertion_order: numberValue(event.target.value) }))}/></label>
           <label>优先级 <span className="field-key">priority</span><input type="number" value={entry.priority ?? 0} onChange={event => updateEntry(current => ({ ...current, priority: numberValue(event.target.value) }))}/></label>
           <label>条目 ID <span className="field-key">id</span><input type="number" value={entry.id ?? ''} onChange={event => updateEntry(current => ({ ...current, id: numberValue(event.target.value) }))}/></label>
@@ -367,7 +468,7 @@ export default function CharacterCardPage() {
       </aside> : <aside className="panel greeting-panel">
         <div className="greeting-heading"><div><span className="eyebrow">OPENING ROUTER</span><h2>开场白 <span className="count">{alternateCount}</span></h2></div><button className="icon-button add" onClick={addGreeting} title="新增开场白"><Plus size={18}/></button></div>
         <p className="muted">第一条是介绍页，其余内容会写入 <code>alternate_greetings</code>。</p>
-        <div className="greeting-list">{greetings.map((greeting, index) => <button key={greeting.id} className={`greeting-row ${selected === greeting.id ? 'selected' : ''}`} onClick={() => { setSection('greetings'); setSelected(greeting.id); }}><span className="greeting-index">{String(index).padStart(2, '0')}</span><span className="greeting-copy"><strong>{greeting.title}</strong><small>{greeting.id === 'intro' ? '介绍页 · first_mes' : `${greeting.tags || '额外开场白'} · alternate_greetings[${index - 1}]`}</small></span><ChevronRight size={15}/></button>)}</div>
+        <div className="greeting-list">{greetings.map((greeting, index) => <div className="greeting-row-wrap" key={greeting.id}><button draggable={index > 0} className={`greeting-row ${selected === greeting.id ? 'selected' : ''} ${draggingGreetingId === greeting.id ? 'dragging' : ''}`} onDragStart={() => index > 0 && setDraggingGreetingId(greeting.id)} onDragOver={event => { if (draggingGreetingId && index > 0) event.preventDefault(); }} onDrop={() => draggingGreetingId && reorderGreeting(draggingGreetingId, index)} onDragEnd={() => setDraggingGreetingId(null)} onClick={() => { setSection('greetings'); setSelected(greeting.id); }}><span className="greeting-index">{String(index).padStart(2, '0')}</span><span className="greeting-copy"><strong>{greeting.title}</strong><small>{greeting.id === 'intro' ? '介绍页 · first_mes' : `${greeting.tags || '额外开场白'} · alternate_greetings[${index - 1}]`}</small></span><ChevronRight size={15}/></button>{index < greetings.length - 1 && <button type="button" className="insert-greeting-between" onClick={() => insertGreetingAfter(index)}><Plus size={12}/> 在此处新增</button>}</div>)}</div>
         <div className="router-card"><div className="router-card-head"><span className="eyebrow">LIVE LINK PREVIEW</span><Link2 size={15}/></div><div className="router-preview"><div className="router-title">选择你的开场</div><div className="router-buttons">{activeGreetings.map((greeting, index) => <button key={greeting.id} data-swipe={index + 1} onClick={() => { setSection('greetings'); setSelected(greeting.id); notify(`预览切换到 Swipe ${index + 1}`); }}>{String(index + 1).padStart(2, '0')} · {greeting.title}</button>)}</div></div><small className="router-note"><WandSparkles size={12}/> 将生成正则脚本 + 酒馆助手角色脚本</small></div>
         {section !== 'greetings' && <div className="selected-greeting"><div className="opening-editor-heading"><div className="opening-field-label"><span className="eyebrow">{current.id === 'intro' ? 'INTRODUCTION PAGE' : 'CURRENT OPENING'}</span><span className="field-key">{current.id === 'intro' ? 'first_mes' : `alternate_greetings[${Math.max(0, greetings.findIndex(item => item.id === current.id) - 1)}]`}</span></div><div className="opening-actions">
           {current.id === 'intro' ? <><button className="icon-button" title="放大编辑与预览" aria-label="放大编辑与预览" onClick={() => setIntroExpanded(true)}><Maximize2 size={15}/></button><button className="button subtle opening-workbench-button" onClick={() => setRegexWorkbenchOpen(true)}><WandSparkles size={14}/> 正则工作台</button></> : <><button className="icon-button" title="上移" aria-label="上移开场白" disabled={greetings.findIndex(item => item.id === current.id) <= 1} onClick={() => moveGreeting(-1)}><ArrowUp size={15}/></button><button className="icon-button" title="下移" aria-label="下移开场白" disabled={greetings.findIndex(item => item.id === current.id) >= greetings.length - 1} onClick={() => moveGreeting(1)}><ArrowDown size={15}/></button><button className="icon-button remove-opening" title="删除开场白" aria-label="删除开场白" onClick={deleteGreeting}><Trash2 size={15}/></button></>}
@@ -377,16 +478,17 @@ export default function CharacterCardPage() {
     {introExpanded && <div className="card-modal-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setIntroExpanded(false); }}><section className="card-modal intro-modal" role="dialog" aria-modal="true" aria-labelledby="intro-modal-title"><header><div><span className="eyebrow">INTRODUCTION PAGE</span><h2 id="intro-modal-title">放大编辑与预览</h2></div><button className="icon-button" aria-label="关闭" onClick={() => setIntroExpanded(false)}><X size={17}/></button></header><div className="intro-modal-grid"><label>介绍页源码<textarea autoFocus value={greetings[0].content} onChange={event => updateDraft(draft => ({ ...draft, greetings: draft.greetings.map((item, index) => index === 0 ? { ...item, content: event.target.value } : item), card: { ...draft.card, data: { ...draft.card.data, first_mes: event.target.value } } }))}/></label><section><div className="regex-preview-label">安全过滤后的 HTML 预览</div><div className="intro-html-preview" dangerouslySetInnerHTML={{ __html: regexPreview.html }}/>{regexPreview.filtered && <small className="preview-filter-note">预览已移除脚本、危险元素或内联事件。</small>}</section></div><footer><span>预览不会执行脚本；角色卡仍保存原始 HTML 文本。</span><button className="button primary" onClick={() => setIntroExpanded(false)}>完成</button></footer></section></div>}
     {regexWorkbenchOpen && <div className={`card-modal-backdrop regex-workbench-backdrop ${regexWorkbenchMaximized ? 'maximized' : ''}`} role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setRegexWorkbenchOpen(false); }}>
       <section className={`card-modal regex-workbench-modal ${regexWorkbenchMaximized ? 'maximized' : ''}`} role="dialog" aria-modal="true" aria-labelledby="regex-modal-title">
-        <header><div><span className="eyebrow">OPENING ROUTER</span><h2 id="regex-modal-title">正则工作台</h2></div><div className="workbench-window-actions"><button className="icon-button" aria-label={regexWorkbenchMaximized ? '退出全屏' : '放大到全屏'} title={regexWorkbenchMaximized ? '退出全屏' : '放大到全屏'} onClick={() => setRegexWorkbenchMaximized(value => !value)}>{regexWorkbenchMaximized ? <Minimize2 size={17}/> : <Maximize2 size={17}/>}</button><button className="icon-button" aria-label="关闭" onClick={() => setRegexWorkbenchOpen(false)}><X size={17}/></button></div></header>
+        <header><div><span className="eyebrow">OPENING ROUTER</span><h2 id="regex-modal-title">正则工作台</h2></div><div className="workbench-window-actions"><button className="button subtle regex-import-button" onClick={() => regexFileRef.current?.click()}><FileUp size={13}/> 导入 JSON</button><input ref={regexFileRef} type="file" accept="application/json,.json" hidden onChange={event => importRegex(event.target.files?.[0])}/><button className="icon-button" aria-label={regexWorkbenchMaximized ? '退出全屏' : '放大到全屏'} title={regexWorkbenchMaximized ? '退出全屏' : '放大到全屏'} onClick={() => setRegexWorkbenchMaximized(value => !value)}>{regexWorkbenchMaximized ? <Minimize2 size={17}/> : <Maximize2 size={17}/>}</button><button className="icon-button" aria-label="关闭" onClick={() => setRegexWorkbenchOpen(false)}><X size={17}/></button></div></header>
         <div className="regex-target-switch" role="tablist" aria-label="正则规则类型"><button type="button" role="tab" aria-selected={regexTarget === 'opening'} className={regexTarget === 'opening' ? 'active' : ''} onClick={() => setRegexTarget('opening')}>介绍页开场按钮</button><button type="button" role="tab" aria-selected={regexTarget === 'status'} className={regexTarget === 'status' ? 'active' : ''} onClick={() => setRegexTarget('status')}>普通状态栏</button></div>
         <p className="modal-description">{regexTarget === 'opening' ? '匹配 first_mes，生成可点击的 alternate_greetings 开场按钮。' : '把状态栏测试文本当作普通聊天内容处理，可用于加标签、换样式或清理格式。'}</p>
-        <div className="workbench-controls"><label className="regex-test-field">测试输入<textarea value={activeRegexInput} readOnly={regexTarget === 'opening'} onChange={event => regexTarget === 'status' && setStatusBarInput(event.target.value)} rows={4}/><small>{regexTarget === 'opening' ? '来源：当前介绍页 first_mes（只读）' : '可直接编辑状态栏样例，实时查看修改结果。'}</small></label><label>Find Regex<input value={activeRegexFind} onChange={event => setActiveRegexFind(event.target.value)} spellCheck={false}/></label><label>Replace With<textarea value={activeRegexReplace} onChange={event => setActiveRegexReplace(event.target.value)} rows={3}/><small>支持 $1、$2、{'{{match}}'}；{regexTarget === 'opening' ? <>用 {'{{buttons}}'} 插入开场按钮。</> : '状态栏规则不会生成开场按钮。'}</small></label><label>Trim Strings<textarea value={activeRegexTrim} onChange={event => setActiveRegexTrim(event.target.value)} rows={2} placeholder="每行一个要从匹配文本中移除的片段"/></label></div>
+        <div className="workbench-controls"><label className="regex-test-field"><span className="workbench-field-heading">测试输入<button type="button" className="field-expand-button" onClick={() => setRegexTestExpanded(true)}><Maximize2 size={13}/> 放大编辑</button></span><textarea value={activeRegexInput} onChange={event => updateRegexTestInput(event.target.value)} rows={4}/><small>{regexTarget === 'opening' ? '来源：当前介绍页 first_mes；修改会同步回介绍页。' : '可直接编辑状态栏样例，实时查看修改结果。'}</small></label><label>Find Regex<input value={activeRegexFind} onChange={event => setActiveRegexFind(event.target.value)} spellCheck={false}/></label><label>Replace With<textarea value={activeRegexReplace} onChange={event => setActiveRegexReplace(event.target.value)} rows={3}/><small>支持 $1、$2、{'{{match}}'}；{regexTarget === 'opening' ? <>用 {'{{buttons}}'} 插入开场按钮。</> : '状态栏规则不会生成开场按钮。'}</small></label><label>Trim Strings<textarea value={activeRegexTrim} onChange={event => setActiveRegexTrim(event.target.value)} rows={2} placeholder="每行一个要从匹配文本中移除的片段"/></label></div>
         <fieldset className="regex-scope-fieldset"><legend>作用范围</legend>{[[1,'User Input'],[2,'AI Response'],[3,'Slash Commands'],[4,'World Info'],[5,'Reasoning']].map(([value,label]) => <label key={value}><input type="checkbox" checked={activeRegexPlacement.includes(Number(value))} onChange={event => setActiveRegexPlacement(currentPlacement => event.target.checked ? [...new Set([...currentPlacement, Number(value)])].sort((a,b)=>a-b) : currentPlacement.filter(item => item !== Number(value)))}/>{label}</label>)}</fieldset>
         <div className={`regex-workbench-status ${regexPreview.error ? 'error' : ''}`}>{regexPreview.error || `${regexPreview.matchCount} 个匹配 · ${regexPreview.pattern || '等待输入'}`}<span>{regexTarget === 'opening' ? `${regexPreview.swipeNumbers.length} 个 data-swipe · ${regexPreview.sequential ? '编号连续' : '编号检查未通过'}` : '普通状态栏预览 · 不会写入 alternate_greetings'}{regexPreview.filtered ? ' · 预览已过滤危险内容' : ''}</span></div>
         <div className="regex-workbench-preview"><section className="regex-source-pane"><div className="regex-preview-label">替换结果 / 源码</div><pre>{regexPreview.output}</pre></section><section className={`regex-render-pane ${previewDevice}`}><div className="regex-preview-toolbar"><span className="regex-preview-label">HTML 渲染结果</span><div className="regex-device-switch" role="group" aria-label="预览设备"><button type="button" aria-pressed={previewDevice === 'desktop'} className={previewDevice === 'desktop' ? 'active' : ''} onClick={() => setPreviewDevice('desktop')}><Monitor size={15}/> 电脑</button><button type="button" aria-pressed={previewDevice === 'mobile'} className={previewDevice === 'mobile' ? 'active' : ''} onClick={() => setPreviewDevice('mobile')}><Smartphone size={15}/> 手机</button></div></div><div className="regex-workbench-preview-stage"><div className="regex-workbench-html" dangerouslySetInnerHTML={{ __html: regexPreview.html }}/></div></section></div>
         <footer><span>作用范围仅控制导出配置；当前测试输入与导出规则互相独立。</span><div className="workbench-footer-actions"><button className="button subtle" onClick={exportCurrentRegex}>导出当前规则</button><button className="button primary" onClick={() => setRegexWorkbenchOpen(false)}>完成</button></div></footer>
       </section>
     </div>}
+    {regexTestExpanded && <div className="card-modal-backdrop regex-test-modal-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setRegexTestExpanded(false); }}><section className="card-modal regex-test-modal" role="dialog" aria-modal="true" aria-labelledby="regex-test-modal-title"><header><div><span className="eyebrow">REGEX TEST INPUT</span><h2 id="regex-test-modal-title">放大编辑测试输入</h2></div><button className="icon-button" aria-label="关闭测试输入放大编辑" onClick={() => setRegexTestExpanded(false)}><X size={17}/></button></header><p className="modal-description">{regexTarget === 'opening' ? '这里编辑的内容会同步写回角色卡的 first_mes。' : '这里编辑普通状态栏样例，不会写入角色卡正文。'}</p><textarea className="regex-test-expanded-input" autoFocus value={activeRegexInput} onChange={event => updateRegexTestInput(event.target.value)}/><footer><span>正则结果会在工作台实时更新。</span><button className="button primary" onClick={() => setRegexTestExpanded(false)}>完成</button></footer></section></div>}
     {notice && <div className="toast"><Check size={15}/>{notice}</div>}
   </div>;
 }
