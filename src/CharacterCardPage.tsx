@@ -333,24 +333,25 @@ export default function CharacterCardPage() {
   };
   const buildCard = () => cardForExport(activeDraft);
   const buildSwipeHelperScript = () => `(function () {
-  const topWin = window.top || window;
-  const topDoc = topWin.document;
+  const hostWin = (() => { try { return window.parent && window.parent !== window ? window.parent : window; } catch { return window; } })();
+  const hostDoc = (() => { try { return hostWin.document || document; } catch { return document; } })();
+  const getContext = () => window.SillyTavern?.getContext?.() || hostWin.SillyTavern?.getContext?.();
   function bindSwipeListener() {
-    if (topWin._atelierSwipeListenerBound || !topDoc.body) return;
-    topWin._atelierSwipeListenerBound = true;
-    topDoc.body.addEventListener('click', async function (event) {
+    if (hostWin._atelierSwipeListenerBound || !hostDoc.body) return;
+    hostWin._atelierSwipeListenerBound = true;
+    hostDoc.body.addEventListener('click', async function (event) {
       const target = event.target;
-      if (!(target instanceof topWin.Element)) return;
+      if (!(target instanceof hostWin.Element)) return;
       const button = target.closest('[data-swipe]');
       if (!button) return;
       const index = Number(button.getAttribute('data-swipe'));
       if (!Number.isInteger(index) || index < 1) return;
       event.preventDefault();
       event.stopPropagation();
-      const context = topWin.SillyTavern?.getContext?.();
+      const context = getContext();
       const chat = context?.chat?.[0];
       if (!context || !chat?.swipes || chat.swipes.length <= index) {
-        topWin.toastr?.warning('对应开场白 swipe 不存在，请确认首条消息已包含该开场白。', '跳转失败');
+        hostWin.toastr?.warning('对应开场白 swipe 不存在，请确认首条消息已包含该开场白。', '跳转失败');
         return;
       }
       try {
@@ -360,12 +361,12 @@ export default function CharacterCardPage() {
         await context.reloadCurrentChat();
       } catch (error) {
         console.error('[开场白跳转] 切换失败', error);
-        topWin.toastr?.error('保存或重新加载聊天失败。', '跳转失败');
+        hostWin.toastr?.error('保存或重新加载聊天失败。', '跳转失败');
       }
     }, true);
   }
-  if (topDoc.body) bindSwipeListener();
-  else topDoc.addEventListener('DOMContentLoaded', bindSwipeListener, { once: true });
+  if (hostDoc.body) bindSwipeListener();
+  else hostDoc.addEventListener('DOMContentLoaded', bindSwipeListener, { once: true });
 })();
 `;
   const buildTavernHelperScript = (content: string) => ({
