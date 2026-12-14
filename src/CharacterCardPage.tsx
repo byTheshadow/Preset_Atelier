@@ -333,19 +333,23 @@ export default function CharacterCardPage() {
   };
   const buildCard = () => cardForExport(activeDraft);
   const buildSwipeHelperScript = () => `(function () {
-  const hostWin = (() => { try { return window.parent && window.parent !== window ? window.parent : window; } catch { return window; } })();
+  const hostWin = (() => { try { return window.top || window; } catch { try { return window.parent || window; } catch { return window; } } })();
   const hostDoc = (() => { try { return hostWin.document || document; } catch { return document; } })();
   const getContext = () => window.SillyTavern?.getContext?.() || hostWin.SillyTavern?.getContext?.();
   function bindSwipeListener() {
-    if (hostWin._atelierSwipeListenerBound || !hostDoc.body) return;
-    hostWin._atelierSwipeListenerBound = true;
+    let alreadyBound = false;
+    try { alreadyBound = Boolean(hostWin._atelierSwipeListenerBound); } catch { /* cross-origin WindowProxy */ }
+    if (alreadyBound || !hostDoc.body) return;
+    try { hostWin._atelierSwipeListenerBound = true; } catch { /* listener still works in this document */ }
+    console.log('[开场白跳转] 监听器已绑定至宿主 Document');
     hostDoc.body.addEventListener('click', async function (event) {
       const target = event.target;
-      if (!(target instanceof hostWin.Element)) return;
+      if (!target || typeof target.closest !== 'function') return;
       const button = target.closest('[data-swipe]');
       if (!button) return;
       const index = Number(button.getAttribute('data-swipe'));
       if (!Number.isInteger(index) || index < 1) return;
+      console.log(`[开场白跳转] 捕获到点击，跳转到 swipe ${index}`);
       event.preventDefault();
       event.stopPropagation();
       const context = getContext();
