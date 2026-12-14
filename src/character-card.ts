@@ -1,0 +1,142 @@
+export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
+
+export type CharacterBookEntry = {
+  keys: string[];
+  content: string;
+  extensions: Record<string, JsonValue>;
+  enabled: boolean;
+  insertion_order: number;
+  case_sensitive?: boolean;
+  selective?: boolean;
+  secondary_keys?: string[];
+  constant?: boolean;
+  position?: 'before_char' | 'after_char';
+  priority?: number;
+  id?: number;
+  comment?: string;
+  name?: string;
+  [key: string]: unknown;
+};
+
+export type CharacterBook = {
+  name?: string;
+  description?: string;
+  scan_depth?: number;
+  token_budget?: number;
+  recursive_scanning?: boolean;
+  extensions: Record<string, JsonValue>;
+  entries: CharacterBookEntry[];
+  [key: string]: unknown;
+};
+
+export type TavernCardData = {
+  name: string;
+  description: string;
+  personality: string;
+  scenario: string;
+  first_mes: string;
+  mes_example: string;
+  creator_notes: string;
+  system_prompt: string;
+  post_history_instructions: string;
+  alternate_greetings: string[];
+  character_book?: CharacterBook;
+  tags: string[];
+  creator: string;
+  character_version: string;
+  extensions: Record<string, JsonValue>;
+  [key: string]: unknown;
+};
+
+export type TavernCardV2 = {
+  spec: 'chara_card_v2';
+  spec_version: '2.0';
+  data: TavernCardData;
+  [key: string]: unknown;
+};
+
+export type GreetingEditorData = {
+  id: string;
+  title: string;
+  tags: string;
+  active: boolean;
+  content: string;
+};
+
+export type CharacterDraft = {
+  id: string;
+  card: TavernCardV2;
+  greetings: GreetingEditorData[];
+};
+
+export type CharacterWorkspace = {
+  activeId: string;
+  characters: CharacterDraft[];
+};
+
+const asString = (value: unknown, fallback = '') => typeof value === 'string' ? value : fallback;
+const asStringArray = (value: unknown) => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+const asRecord = (value: unknown): Record<string, JsonValue> => value && typeof value === 'object' && !Array.isArray(value) ? structuredClone(value as Record<string, JsonValue>) : {};
+
+export function normalizeCharacterCard(input: unknown): TavernCardV2 {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('文件内容不是角色卡 JSON 对象');
+  const raw = structuredClone(input) as Record<string, unknown>;
+  const source = raw.data && typeof raw.data === 'object' && !Array.isArray(raw.data) ? raw.data as Record<string, unknown> : raw;
+  const normalized: TavernCardData = {
+    ...source,
+    name: asString(source.name, '未命名角色'),
+    description: asString(source.description),
+    personality: asString(source.personality),
+    scenario: asString(source.scenario),
+    first_mes: asString(source.first_mes),
+    mes_example: asString(source.mes_example),
+    creator_notes: asString(source.creator_notes),
+    system_prompt: asString(source.system_prompt),
+    post_history_instructions: asString(source.post_history_instructions),
+    alternate_greetings: asStringArray(source.alternate_greetings),
+    tags: asStringArray(source.tags),
+    creator: asString(source.creator),
+    character_version: asString(source.character_version, '1.0'),
+    extensions: asRecord(source.extensions),
+  };
+  if (source.character_book && typeof source.character_book === 'object' && !Array.isArray(source.character_book)) {
+    const book = source.character_book as Record<string, unknown>;
+    normalized.character_book = {
+      ...book,
+      name: typeof book.name === 'string' ? book.name : undefined,
+      description: typeof book.description === 'string' ? book.description : undefined,
+      scan_depth: typeof book.scan_depth === 'number' ? book.scan_depth : undefined,
+      token_budget: typeof book.token_budget === 'number' ? book.token_budget : undefined,
+      recursive_scanning: typeof book.recursive_scanning === 'boolean' ? book.recursive_scanning : undefined,
+      extensions: asRecord(book.extensions),
+      entries: Array.isArray(book.entries) ? structuredClone(book.entries) as CharacterBookEntry[] : [],
+    };
+  }
+  return { ...raw, spec: 'chara_card_v2', spec_version: '2.0', data: normalized };
+}
+
+export function draftFromCard(card: TavernCardV2, id = crypto.randomUUID()): CharacterDraft {
+  const greetings: GreetingEditorData[] = [
+    { id: 'intro', title: '介绍页 / 选择开场', tags: '导航 · 目录', active: true, content: card.data.first_mes },
+    ...card.data.alternate_greetings.map((content, index) => ({ id: `greeting-${index + 1}`, title: `开场白 ${String(index + 1).padStart(2, '0')}`, tags: '已导入', active: true, content })),
+  ];
+  return { id, card, greetings };
+}
+
+export function starterCharacter(): CharacterDraft {
+  return draftFromCard(normalizeCharacterCard({
+    spec: 'chara_card_v2', spec_version: '2.0', data: {
+      name: '澄音', description: '澄音总是在雨夜出现。她安静、敏锐，记得你说过的每一句话，却总把真正想说的留到最后。', personality: '克制、温柔、观察力敏锐。熟悉之后会流露出一点笨拙的依赖。', scenario: '城市边缘的旧街区。你们在一场雨里重新相遇。', first_mes: '<KAI>\n【版头】\n角色名：澄音\n标签：#都市 #雨夜 #慢热\n\n【开场】\n01：雨夜便利店\n02：旧车站的重逢\n03：天台上的秘密\n</KAI>', mes_example: '', creator_notes: '', system_prompt: '', post_history_instructions: '', alternate_greetings: ['*雨声落在便利店的玻璃门上。澄音抬起眼，看见你站在门外。*\n\n“这么晚了，你还没有回去吗？”', '*末班车缓缓驶离站台。她把伞向你这边倾了倾，像是这些年从未真正离开。*\n\n“我就知道，你会来这里。”', '*城市的灯火在脚下铺开。澄音靠着栏杆，手里捏着一张已经泛黄的照片。*\n\n“在你问之前，我想先告诉你一件事。”'], tags: ['都市', '雨夜', '慢热'], creator: '青屿', character_version: '1.0', extensions: {},
+    },
+  }));
+}
+
+export function starterWorkspace(): CharacterWorkspace {
+  const character = starterCharacter();
+  return { activeId: character.id, characters: [character] };
+}
+
+export function cardForExport(draft: CharacterDraft): TavernCardV2 {
+  const alternateGreetings = draft.greetings.slice(1).filter(greeting => greeting.active).map(greeting => greeting.content);
+  return { ...draft.card, spec: 'chara_card_v2', spec_version: '2.0', data: { ...draft.card.data, first_mes: draft.greetings[0]?.content ?? '', alternate_greetings: alternateGreetings } };
+}
