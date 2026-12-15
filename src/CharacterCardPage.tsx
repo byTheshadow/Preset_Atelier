@@ -5,11 +5,34 @@ import { cardForExport, draftFromCard, normalizeCharacterCard, restoreWorkspace,
 
 type CharacterTextField = 'name' | 'description' | 'personality' | 'scenario' | 'first_mes' | 'mes_example' | 'creator_notes' | 'system_prompt' | 'post_history_instructions' | 'creator' | 'character_version';
 type RegexScriptRecord = Record<string, JsonValue>;
+type RegexTarget = 'opening' | 'status';
+type RegexRuntimeOptions = {
+  disabled: boolean;
+  markdownOnly: boolean;
+  promptOnly: boolean;
+  runOnEdit: boolean;
+  substituteRegex: 0 | 1 | 2;
+  minDepth: number | null;
+  maxDepth: number | null;
+};
 const VALID_REGEX_PLACEMENTS = [1, 2, 3, 5, 6];
+const DEFAULT_REGEX_OPTIONS: Record<RegexTarget, RegexRuntimeOptions> = {
+  opening: { disabled: false, markdownOnly: true, promptOnly: false, runOnEdit: false, substituteRegex: 0, minDepth: null, maxDepth: null },
+  status: { disabled: false, markdownOnly: true, promptOnly: false, runOnEdit: true, substituteRegex: 0, minDepth: null, maxDepth: null },
+};
 const normalizeRegexPlacement = (value: unknown) => {
   const placement = Array.isArray(value) ? value.filter((item): item is number => typeof item === 'number' && VALID_REGEX_PLACEMENTS.includes(item)) : [];
   return [...new Set(placement)].sort((a, b) => a - b);
 };
+const normalizeRegexOptions = (source: RegexScriptRecord | Record<string, unknown>, fallback: RegexRuntimeOptions): RegexRuntimeOptions => ({
+  disabled: typeof source.disabled === 'boolean' ? source.disabled : fallback.disabled,
+  markdownOnly: typeof source.markdownOnly === 'boolean' ? source.markdownOnly : fallback.markdownOnly,
+  promptOnly: typeof source.promptOnly === 'boolean' ? source.promptOnly : fallback.promptOnly,
+  runOnEdit: typeof source.runOnEdit === 'boolean' ? source.runOnEdit : fallback.runOnEdit,
+  substituteRegex: source.substituteRegex === 1 || source.substituteRegex === 2 ? source.substituteRegex : fallback.substituteRegex,
+  minDepth: typeof source.minDepth === 'number' && Number.isFinite(source.minDepth) ? source.minDepth : null,
+  maxDepth: typeof source.maxDepth === 'number' && Number.isFinite(source.maxDepth) ? source.maxDepth : null,
+});
 
 function FieldHint({ field, description }: { field: string; description: string }) {
   const id = useId();
@@ -71,6 +94,7 @@ export default function CharacterCardPage() {
   const [regexTrim, setRegexTrim] = useState('');
   const [regexPlacement, setRegexPlacement] = useState<number[]>([2]);
   const [regexTarget, setRegexTarget] = useState<'opening' | 'status'>('opening');
+  const [regexOptions, setRegexOptions] = useState<Record<RegexTarget, RegexRuntimeOptions>>(() => structuredClone(DEFAULT_REGEX_OPTIONS));
   const [statusBarInput, setStatusBarInput] = useState('HP: 82/100 | Mood: calm | Location: Old Station');
   const [statusRegexFind, setStatusRegexFind] = useState('/\\b(HP|Mood|Location):\\s*([^|]+)/gi');
   const [statusRegexReplace, setStatusRegexReplace] = useState('<span class="status-chip"><b>$1</b> $2</span>');
@@ -102,10 +126,19 @@ export default function CharacterCardPage() {
   const activeRegexTrim = regexTarget === 'opening' ? regexTrim : statusRegexTrim;
   const activeRegexPlacement = regexTarget === 'opening' ? regexPlacement : statusRegexPlacement;
   const activeRegexInput = regexTarget === 'opening' ? introContent : statusBarInput;
+  const activeRegexOptions = regexOptions[regexTarget];
+  const activeRegexName = `${card.data.name} · ${regexTarget === 'opening' ? '开场白导航' : '状态栏美化'}`;
+  const activeRegexSaved = scopedRegexScripts.some(script => script.id === regexEditingIds[regexTarget] || script.scriptName === activeRegexName);
   const setActiveRegexFind = (value: string) => regexTarget === 'opening' ? setRegexFind(value) : setStatusRegexFind(value);
   const setActiveRegexReplace = (value: string) => regexTarget === 'opening' ? setRegexReplace(value) : setStatusRegexReplace(value);
   const setActiveRegexTrim = (value: string) => regexTarget === 'opening' ? setRegexTrim(value) : setStatusRegexTrim(value);
   const setActiveRegexPlacement = (updater: (currentPlacement: number[]) => number[]) => regexTarget === 'opening' ? setRegexPlacement(updater) : setStatusRegexPlacement(updater);
+  const setActiveRegexOptions = (updater: (currentOptions: RegexRuntimeOptions) => RegexRuntimeOptions) => setRegexOptions(current => ({ ...current, [regexTarget]: updater(current[regexTarget]) }));
+  const updateActiveRegexOption = (key: keyof RegexRuntimeOptions, value: boolean | number | null) => setActiveRegexOptions(current => ({ ...current, [key]: value } as RegexRuntimeOptions));
+  const updateActiveRegexDepth = (key: 'minDepth' | 'maxDepth', value: string) => {
+    const parsed = value.trim() === '' ? null : Number(value);
+    if (parsed === null || Number.isInteger(parsed)) updateActiveRegexOption(key, parsed);
+  };
   const regexPreview = useMemo(() => {
     const sanitize = (html: string) => {
       if (typeof DOMParser === 'undefined') return { html: '', filtered: html.length > 0 };
@@ -120,7 +153,9 @@ export default function CharacterCardPage() {
       return { html: root.innerHTML, filtered: before !== root.innerHTML };
     };
     try {
-      const source = activeRegexFind.trim();
+      const escapeRegex = (value: string) => value.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
+      const previewMacros = (value: string) => activeRegexOptions.substituteRegex === 0 ? value : value.replace(/\{\{char\}\}/gi, () => activeRegexOptions.substituteRegex === 2 ? escapeRegex(card.data.name) : card.data.name);
+      const source = previewMacros(activeRegexFind.trim());
       let pattern: RegExp;
       if (source.startsWith('/')) {
         let closing = -1;
@@ -130,6 +165,7 @@ export default function CharacterCardPage() {
       } else pattern = new RegExp(source);
       const trims = activeRegexTrim.split('\n').map(value => value.trim()).filter(Boolean);
       const replacement = activeRegexReplace.replace(/\{\{buttons\}\}/g, regexTarget === 'opening' ? `<div class="opening-list">${openingButtons}</div>` : '');
+      const trimValue = (value: unknown) => trims.reduce((result, item) => result.replaceAll(item, ''), String(value ?? ''));
       let matchCount = 0;
       const output = activeRegexInput.replace(pattern, (...args: unknown[]) => {
         matchCount += 1;
@@ -137,8 +173,7 @@ export default function CharacterCardPage() {
         const offsetIndex = args.findIndex((value, index) => index > 0 && typeof value === 'number');
         const captureValues = args.slice(1, offsetIndex < 0 ? undefined : offsetIndex).map(value => String(value ?? ''));
         const namedGroups = args.length && args[args.length - 1] && typeof args[args.length - 1] === 'object' ? args[args.length - 1] as Record<string, unknown> : {};
-        const trimmed = trims.reduce((value, item) => value.replaceAll(item, ''), matched);
-        return replacement.replace(/\{\{match\}\}/g, trimmed).replace(/\$\$/g, '$').replace(/\$&/g, trimmed).replace(/\$(\d{1,2})|\$<([^>]+)>/g, (_, number: string, name: string) => number ? captureValues[Number(number) - 1] ?? '' : String(namedGroups[name] ?? ''));
+        return replacement.replace(/\{\{match\}\}/gi, '$0').replace(/\$(\d{1,2})|\$<([^>]+)>/g, (_, number: string, name: string) => number === '0' ? trimValue(matched) : number ? trimValue(captureValues[Number(number) - 1]) : trimValue(namedGroups[name]));
       });
       const sanitized = sanitize(output);
       const swipeNumbers = [...sanitized.html.matchAll(/data-swipe=["'](\d+)["']/g)].map(match => Number(match[1]));
@@ -148,7 +183,7 @@ export default function CharacterCardPage() {
       const sanitized = sanitize(activeRegexInput);
       return { output: activeRegexInput, html: sanitized.html, filtered: sanitized.filtered, matchCount: 0, pattern: '', error: error instanceof Error ? error.message : '正则表达式无效', swipeNumbers: [] as number[], sequential: false };
     }
-  }, [activeRegexFind, activeRegexReplace, activeRegexTrim, activeRegexInput, regexTarget, openingButtons, activeGreetings.length]);
+  }, [activeRegexFind, activeRegexReplace, activeRegexTrim, activeRegexInput, regexTarget, openingButtons, activeGreetings.length, activeRegexOptions.substituteRegex, card.data.name]);
 
   useEffect(() => { setBookExtensionsText(JSON.stringify(book?.extensions ?? {}, null, 2)); }, [activeDraft.id, book?.extensions]);
   useEffect(() => { setEntryExtensionsText(JSON.stringify(entry?.extensions ?? {}, null, 2)); }, [activeDraft.id, selectedEntry, entry?.extensions]);
@@ -163,6 +198,7 @@ export default function CharacterCardPage() {
       if (!script) {
         setRegexImportedExtras(currentExtras => ({ ...currentExtras, [target]: {} }));
         setRegexEditingIds(currentIds => ({ ...currentIds, [target]: null }));
+        setRegexOptions(currentOptions => ({ ...currentOptions, [target]: { ...DEFAULT_REGEX_OPTIONS[target] } }));
         if (target === 'opening') {
           setRegexFind('/<KAI>\\s+([\\s\\S]*?)<\\/KAI>/gi');
           setRegexReplace('<div class="opening-intro">$1</div>\n{{buttons}}');
@@ -180,6 +216,7 @@ export default function CharacterCardPage() {
       const extras = Object.fromEntries(Object.entries(script).filter(([key]) => !['id', 'scriptName', 'findRegex', 'replaceString', 'trimStrings', 'placement'].includes(key))) as RegexScriptRecord;
       setRegexImportedExtras(currentExtras => ({ ...currentExtras, [target]: extras }));
       setRegexEditingIds(currentIds => ({ ...currentIds, [target]: id }));
+      setRegexOptions(currentOptions => ({ ...currentOptions, [target]: normalizeRegexOptions(script, DEFAULT_REGEX_OPTIONS[target]) }));
       const find = String(script.findRegex ?? '');
       const replace = String(script.replaceString ?? '');
       const trim = Array.isArray(script.trimStrings) ? script.trimStrings.filter((value): value is string => typeof value === 'string').join('\n') : '';
@@ -439,7 +476,7 @@ export default function CharacterCardPage() {
     const trimStrings = (target === 'opening' ? regexTrim : statusRegexTrim).split('\n').map(value => value.trim()).filter(Boolean);
     const placement = target === 'opening' ? regexPlacement : statusRegexPlacement;
     const extras = regexImportedExtras[target];
-    return { ...extras, id: regexEditingIds[target] ?? crypto.randomUUID(), scriptName: `${card.data.name} · ${target === 'opening' ? '开场白导航' : '状态栏美化'}`, findRegex, replaceString, trimStrings, placement, disabled: typeof extras.disabled === 'boolean' ? extras.disabled : false, markdownOnly: typeof extras.markdownOnly === 'boolean' ? extras.markdownOnly : true, promptOnly: typeof extras.promptOnly === 'boolean' ? extras.promptOnly : false, runOnEdit: typeof extras.runOnEdit === 'boolean' ? extras.runOnEdit : target === 'status', substituteRegex: typeof extras.substituteRegex === 'number' ? extras.substituteRegex : 0, minDepth: typeof extras.minDepth === 'number' || extras.minDepth === null ? extras.minDepth : null, maxDepth: typeof extras.maxDepth === 'number' || extras.maxDepth === null ? extras.maxDepth : null };
+    return { ...extras, id: regexEditingIds[target] ?? crypto.randomUUID(), scriptName: `${card.data.name} · ${target === 'opening' ? '开场白导航' : '状态栏美化'}`, findRegex, replaceString, trimStrings, placement, ...regexOptions[target] };
   };
   const saveRegexToCharacter = () => {
     if (!activeRegexPlacement.length) { notify('至少选择一个正则作用范围'); return; }
@@ -459,6 +496,7 @@ export default function CharacterCardPage() {
     const placement = normalizeRegexPlacement(script.placement);
     setRegexEditingIds(currentIds => ({ ...currentIds, [target]: typeof script.id === 'string' || typeof script.id === 'number' ? script.id : null }));
     setRegexImportedExtras(currentExtras => ({ ...currentExtras, [target]: Object.fromEntries(Object.entries(script).filter(([key]) => !['id', 'scriptName', 'findRegex', 'replaceString', 'trimStrings', 'placement'].includes(key))) as RegexScriptRecord }));
+    setRegexOptions(currentOptions => ({ ...currentOptions, [target]: normalizeRegexOptions(script, DEFAULT_REGEX_OPTIONS[target]) }));
     setRegexTarget(target);
     if (target === 'status') {
       setStatusRegexFind(String(script.findRegex ?? ''));
@@ -520,6 +558,8 @@ export default function CharacterCardPage() {
       const target = typeof source.scriptName === 'string' && /状态栏|status/i.test(source.scriptName) ? 'status' : 'opening';
       const extras = Object.fromEntries(Object.entries(source).filter(([key]) => !['id', 'scriptName', 'findRegex', 'replaceString', 'trimStrings', 'placement'].includes(key))) as RegexScriptRecord;
       setRegexImportedExtras(currentExtras => ({ ...currentExtras, [target]: extras }));
+      setRegexEditingIds(currentIds => ({ ...currentIds, [target]: typeof source.id === 'string' || typeof source.id === 'number' ? source.id : null }));
+      setRegexOptions(currentOptions => ({ ...currentOptions, [target]: normalizeRegexOptions(source, DEFAULT_REGEX_OPTIONS[target]) }));
       setRegexTarget(target);
       const placement = normalizeRegexPlacement(source.placement);
       if (target === 'status') { setStatusRegexFind(source.findRegex); setStatusRegexReplace(source.replaceString); setStatusRegexTrim(source.trimStrings.join('\n')); setStatusRegexPlacement(placement.length ? placement : [2]); }
@@ -640,14 +680,16 @@ export default function CharacterCardPage() {
       <section className={`card-modal regex-workbench-modal ${regexWorkbenchMaximized ? 'maximized' : ''}`} role="dialog" aria-modal="true" aria-labelledby="regex-modal-title">
         <header><div><span className="eyebrow">OPENING ROUTER</span><h2 id="regex-modal-title">正则工作台</h2></div><div className="workbench-window-actions"><button className="button subtle regex-import-button" onClick={() => regexFileRef.current?.click()}><FileUp size={13}/> 导入 JSON</button><input ref={regexFileRef} type="file" accept="application/json,.json" hidden onChange={event => importRegex(event.target.files?.[0])}/><button className="icon-button" aria-label={regexWorkbenchMaximized ? '退出全屏' : '放大到全屏'} title={regexWorkbenchMaximized ? '退出全屏' : '放大到全屏'} onClick={() => setRegexWorkbenchMaximized(value => !value)}>{regexWorkbenchMaximized ? <Minimize2 size={17}/> : <Maximize2 size={17}/>}</button><button className="icon-button" aria-label="关闭" onClick={() => setRegexWorkbenchOpen(false)}><X size={17}/></button></div></header>
         <div className="regex-target-switch" role="tablist" aria-label="正则规则类型"><button type="button" role="tab" aria-selected={regexTarget === 'opening'} className={regexTarget === 'opening' ? 'active' : ''} onClick={() => setRegexTarget('opening')}>介绍页开场按钮</button><button type="button" role="tab" aria-selected={regexTarget === 'status'} className={regexTarget === 'status' ? 'active' : ''} onClick={() => setRegexTarget('status')}>普通状态栏</button></div>
-        <div className="scoped-regex-panel scoped-regex-panel-top"><div className="scoped-regex-heading"><strong>角色专属正则</strong><FieldHint field="Regex" description="保存到当前角色卡的 data.extensions.regex_scripts。导入 SillyTavern 后，需要在 Regex 扩展中允许该角色的 Scoped Regex 才会运行。"/></div><small>规则会随 JSON/PNG 角色卡导出；点击名称编辑，点击删除按钮移除。</small><div className="scoped-regex-list">{scopedRegexScripts.length ? scopedRegexScripts.map((script, index) => <div className="scoped-regex-item" key={`${String(script.id ?? script.scriptName ?? index)}`}><button type="button" className="scoped-regex-item-name" onClick={() => selectRegexScript(script)}>{String(script.scriptName ?? `规则 ${index + 1}`)}</button><button type="button" className="scoped-regex-item-delete" aria-label={`删除${String(script.scriptName ?? `规则 ${index + 1}`)}`} title="删除此规则" onClick={() => removeScopedRegex(script)}><Trash2 size={13}/></button></div>) : <span className="muted">当前角色还没有保存专属正则</span>}</div><div className="scoped-regex-actions"><button className="button subtle" onClick={saveRegexToCharacter}>保存当前规则到角色</button></div></div>
+         <div className="scoped-regex-panel scoped-regex-panel-top"><div className="scoped-regex-heading"><div><span className="eyebrow">SCOPED REGEX</span><strong>角色专属正则</strong></div><FieldHint field="Scoped Regex" description="只随当前角色卡保存到 data.extensions.regex_scripts。导入 SillyTavern 后，还需要在 Regex 扩展中允许该角色的 Scoped Regex，规则才会运行。"/></div><small>当前编辑：{activeRegexName} · 名称按钮用于载入规则，垃圾桶用于删除。</small><div className="scoped-regex-list">{scopedRegexScripts.length ? scopedRegexScripts.map((script, index) => <div className="scoped-regex-item" key={`${String(script.id ?? script.scriptName ?? index)}`}><button type="button" className="scoped-regex-item-name" onClick={() => selectRegexScript(script)}>{String(script.scriptName ?? `规则 ${index + 1}`)}</button><button type="button" className="scoped-regex-item-delete" aria-label={`删除${String(script.scriptName ?? `规则 ${index + 1}`)}`} title="删除此规则" onClick={() => removeScopedRegex(script)}><Trash2 size={13}/></button></div>) : <span className="muted">当前角色还没有保存专属正则</span>}</div><div className="scoped-regex-actions"><button className="button subtle" onClick={saveRegexToCharacter}>保存当前规则到角色</button><button className="button subtle danger-action" disabled={!activeRegexSaved} onClick={removeRegexFromCharacter}>移除当前规则</button></div></div>
         <p className="modal-description">{regexTarget === 'opening' ? '匹配 first_mes，生成可点击的 alternate_greetings 开场按钮。' : '把状态栏测试文本当作普通聊天内容处理，可用于加标签、换样式或清理格式。'}</p>
         <div className="workbench-controls"><label className="regex-test-field"><span className="workbench-field-heading">测试输入<FieldHint field="测试输入" description="用一段真实文本检查规则的匹配、替换和 HTML 预览结果。"/><button type="button" className="field-expand-button" onClick={() => setRegexTestExpanded(true)}><Maximize2 size={13}/> 放大编辑</button></span><textarea value={activeRegexInput} onChange={event => updateRegexTestInput(event.target.value)} rows={4}/><small>{regexTarget === 'opening' ? '来源：当前介绍页 first_mes；修改会同步回介绍页。' : '可直接编辑状态栏样例，实时查看修改结果。'}</small></label><label><span className="workbench-label-with-hint">Find Regex<FieldHint field="Find Regex" description="用于匹配目标文本的 JavaScript 正则表达式；可使用 /表达式/gi 形式。"/></span><input value={activeRegexFind} onChange={event => setActiveRegexFind(event.target.value)} spellCheck={false}/></label><label><span className="workbench-label-with-hint">Replace With<FieldHint field="Replace With" description={'匹配成功后替换成的内容，支持 $1、$2、$<name> 和 {{match}}。'}/></span><textarea value={activeRegexReplace} onChange={event => setActiveRegexReplace(event.target.value)} rows={3}/><small>支持 $1、$2、{'{{match}}'}；{regexTarget === 'opening' ? <>用 {'{{buttons}}'} 插入开场按钮。</> : '状态栏规则不会生成开场按钮。'}</small></label><label><span className="workbench-label-with-hint">Trim Strings<FieldHint field="Trim Strings" description="在替换前从完整匹配文本中移除的片段，每行一项。"/></span><textarea value={activeRegexTrim} onChange={event => setActiveRegexTrim(event.target.value)} rows={2} placeholder="每行一个要从匹配文本中移除的片段"/></label></div>
-        <fieldset className="regex-scope-fieldset"><legend>作用范围<FieldHint field="作用范围" description="决定规则处理用户输入、AI 回复、Slash Commands、World Info 或 Reasoning 的哪类文本。"/></legend>{[[1,'User Input'],[2,'AI Response'],[3,'Slash Commands'],[5,'World Info'],[6,'Reasoning']].map(([value,label]) => <label key={value}><input type="checkbox" checked={activeRegexPlacement.includes(Number(value))} onChange={event => setActiveRegexPlacement(currentPlacement => event.target.checked ? [...new Set([...currentPlacement, Number(value)])].sort((a,b)=>a-b) : currentPlacement.filter(item => item !== Number(value)))}/>{label}</label>)}</fieldset>
-        <div className={`regex-workbench-status ${regexPreview.error ? 'error' : ''}`}>{regexPreview.error || `${regexPreview.matchCount} 个匹配 · ${regexPreview.pattern || '等待输入'}`}<span>{regexTarget === 'opening' ? `${regexPreview.swipeNumbers.length} 个 data-swipe · ${regexPreview.sequential ? '编号连续' : '编号检查未通过'}` : '普通状态栏预览 · 不会写入 alternate_greetings'}{regexPreview.filtered ? ' · 预览已过滤危险内容' : ''}</span></div>
+         <fieldset className="regex-runtime-fieldset"><legend>运行语义<FieldHint field="运行语义" description="这些选项会随 Regex JSON 导出，并由 SillyTavern 在聊天显示、发出提示词、编辑消息和历史深度上下文中决定实际是否生效。"/></legend><div className="regex-runtime-grid"><label className="regex-option-toggle" title="禁用脚本；即使保存，SillyTavern 也不会运行它。"><input type="checkbox" checked={activeRegexOptions.disabled} onChange={event => updateActiveRegexOption('disabled', event.target.checked)}/><span>Disabled</span><small>暂不运行</small></label><label className="regex-option-toggle" title="只处理渲染到聊天界面的 Markdown 显示，不改变发给模型的提示词。"><input type="checkbox" checked={activeRegexOptions.markdownOnly} onChange={event => updateActiveRegexOption('markdownOnly', event.target.checked)}/><span>Markdown Only</span><small>只影响显示</small></label><label className="regex-option-toggle" title="只处理发给模型的提示词，不改变聊天界面的显示内容。"><input type="checkbox" checked={activeRegexOptions.promptOnly} onChange={event => updateActiveRegexOption('promptOnly', event.target.checked)}/><span>Prompt Only</span><small>只影响模型</small></label><label className="regex-option-toggle" title="消息被编辑后再次运行这条规则；关闭时，编辑已有消息不会触发它。"><input type="checkbox" checked={activeRegexOptions.runOnEdit} onChange={event => updateActiveRegexOption('runOnEdit', event.target.checked)}/><span>Run on Edit</span><small>编辑消息时运行</small></label><label className="regex-option-select"><span>Macros in Find Regex<FieldHint field="substituteRegex" description="控制 Find Regex 中的 {{user}}、{{char}} 等宏：0 不替换，1 使用原始值，2 使用正则转义后的值。当前预览只知道角色名，其他宏需在酒馆运行时解析。"/></span><select value={activeRegexOptions.substituteRegex} onChange={event => updateActiveRegexOption('substituteRegex', Number(event.target.value))}><option value={0}>Don't substitute</option><option value={1}>Substitute (raw)</option><option value={2}>Substitute (escaped)</option></select></label><label className="regex-depth-field"><span>Min Depth<FieldHint field="Min Depth" description="聊天深度下限：0 是最新消息，1 是上一条。空白或 -1 代表不限制，并会作用于 Continue 的消息。"/></span><input type="number" min="-1" max="9999" placeholder="Unlimited" value={activeRegexOptions.minDepth ?? ''} onChange={event => updateActiveRegexDepth('minDepth', event.target.value)}/></label><label className="regex-depth-field"><span>Max Depth<FieldHint field="Max Depth" description="聊天深度上限：只处理不比该数更深的消息；通常应大于 Min Depth。系统提示和工具提示不受此设置影响。"/></span><input type="number" min="0" max="9999" placeholder="Unlimited" value={activeRegexOptions.maxDepth ?? ''} onChange={event => updateActiveRegexDepth('maxDepth', event.target.value)}/></label></div></fieldset>
+         <fieldset className="regex-scope-fieldset"><legend>作用范围<FieldHint field="作用范围" description="决定规则处理用户输入、AI 回复、Slash Commands、World Info 或 Reasoning 的哪类文本。它与 Markdown Only / Prompt Only 是两组独立条件。"/></legend>{[[1,'User Input','用户发送的内容'],[2,'AI Response','生成接口返回的 AI 消息'],[3,'Slash Commands','Slash Command 注入的内容'],[5,'World Info','注入提示词的世界书内容，需要 Prompt Only 或允许修改原始文本'],[6,'Reasoning','模型返回或后续提示词中的推理块']].map(([value,label,description]) => <label key={value} title={String(description)}><input type="checkbox" checked={activeRegexPlacement.includes(Number(value))} onChange={event => setActiveRegexPlacement(currentPlacement => event.target.checked ? [...new Set([...currentPlacement, Number(value)])].sort((a,b)=>a-b) : currentPlacement.filter(item => item !== Number(value)))}/>{label}</label>)}</fieldset>
+         <div className={`regex-workbench-status ${regexPreview.error ? 'error' : ''}`}>{regexPreview.error || `${regexPreview.matchCount} 个匹配 · ${regexPreview.pattern || '等待输入'}`}<span>{regexTarget === 'opening' ? `${regexPreview.swipeNumbers.length} 个 data-swipe · ${regexPreview.sequential ? '编号连续' : '编号检查未通过'}` : '普通状态栏预览 · 不会写入 alternate_greetings'} · {activeRegexOptions.promptOnly && activeRegexOptions.markdownOnly ? '显示 + 提示词' : activeRegexOptions.promptOnly ? '仅提示词' : activeRegexOptions.markdownOnly ? '仅显示' : '原始文本'}{regexPreview.filtered ? ' · 预览已过滤危险内容' : ''}</span></div>
+         <p className="regex-preview-note">预览会模拟当前输入的替换、捕获组、Trim Strings 和 HTML 过滤；Run on Edit、Min/Max Depth 需要真实聊天编辑与楼层深度，Prompt Only 也要在酒馆发出提示词时才会体现。</p>
         <div className="regex-workbench-preview"><section className="regex-source-pane"><div className="regex-preview-label">替换结果 / 源码</div><pre>{regexPreview.output}</pre></section><section className={`regex-render-pane ${previewDevice}`}><div className="regex-preview-toolbar"><span className="regex-preview-label">HTML 渲染结果</span><div className="regex-device-switch" role="group" aria-label="预览设备"><button type="button" aria-pressed={previewDevice === 'desktop'} className={previewDevice === 'desktop' ? 'active' : ''} onClick={() => setPreviewDevice('desktop')}><Monitor size={15}/> 电脑</button><button type="button" aria-pressed={previewDevice === 'mobile'} className={previewDevice === 'mobile' ? 'active' : ''} onClick={() => setPreviewDevice('mobile')}><Smartphone size={15}/> 手机</button></div></div><div className="regex-workbench-preview-stage"><div className="regex-workbench-html" dangerouslySetInnerHTML={{ __html: regexPreview.html }}/></div></section></div>
         <div className="scoped-regex-panel"><div><strong>角色专属正则</strong><small>保存后写入当前角色卡的 <code>data.extensions.regex_scripts</code>，会随 PNG/JSON 导出。</small></div><div className="scoped-regex-list">{scopedRegexScripts.length ? scopedRegexScripts.map((script, index) => <button type="button" key={`${String(script.id ?? script.scriptName ?? index)}`} onClick={() => { const target = /状态栏|status/i.test(String(script.scriptName ?? '')) ? 'status' : 'opening'; const placement = normalizeRegexPlacement(script.placement); setRegexEditingIds(currentIds => ({ ...currentIds, [target]: typeof script.id === 'string' || typeof script.id === 'number' ? script.id : null })); setRegexImportedExtras(currentExtras => ({ ...currentExtras, [target]: Object.fromEntries(Object.entries(script).filter(([key]) => !['id', 'scriptName', 'findRegex', 'replaceString', 'trimStrings', 'placement'].includes(key))) as RegexScriptRecord })); setRegexTarget(target); if (target === 'status') { setStatusRegexFind(String(script.findRegex ?? '')); setStatusRegexReplace(String(script.replaceString ?? '')); setStatusRegexTrim(Array.isArray(script.trimStrings) ? script.trimStrings.join('\n') : ''); setStatusRegexPlacement(placement.length ? placement : [2]); } else { setRegexFind(String(script.findRegex ?? '')); setRegexReplace(String(script.replaceString ?? '')); setRegexTrim(Array.isArray(script.trimStrings) ? script.trimStrings.join('\n') : ''); setRegexPlacement(placement.length ? placement : [2]); } }}>{String(script.scriptName ?? `规则 ${index + 1}`)}</button>) : <span className="muted">当前角色还没有保存专属正则</span>}</div><div className="scoped-regex-actions"><button className="button subtle" onClick={saveRegexToCharacter}>保存当前规则到角色</button><button className="button subtle danger-action" disabled={!scopedRegexScripts.some(script => script.scriptName === buildRegexPayload(regexTarget).scriptName)} onClick={removeRegexFromCharacter}>移除当前规则</button></div></div>
-        <footer><span>作用范围仅控制导出配置；当前测试输入与导出规则互相独立。</span><div className="workbench-footer-actions"><button className="button subtle" onClick={exportCurrentRegex}>导出当前规则</button><button className="button primary" onClick={() => setRegexWorkbenchOpen(false)}>完成</button></div></footer>
+         <footer><span>保存会写入当前角色的 Scoped Regex；测试输入只用于预览，不会改变运行时聊天历史。</span><div className="workbench-footer-actions"><button className="button subtle" onClick={exportCurrentRegex}>导出当前规则</button><button className="button primary" onClick={() => setRegexWorkbenchOpen(false)}>完成</button></div></footer>
       </section>
     </div>}
     {regexTestExpanded && <div className="card-modal-backdrop regex-test-modal-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setRegexTestExpanded(false); }}><section className="card-modal regex-test-modal" role="dialog" aria-modal="true" aria-labelledby="regex-test-modal-title"><header><div><span className="eyebrow">REGEX TEST INPUT</span><h2 id="regex-test-modal-title">放大编辑测试输入</h2></div><button className="icon-button" aria-label="关闭测试输入放大编辑" onClick={() => setRegexTestExpanded(false)}><X size={17}/></button></header><p className="modal-description">{regexTarget === 'opening' ? '这里编辑的内容会同步写回角色卡的 first_mes。' : '这里编辑普通状态栏样例，不会写入角色卡正文。'}</p><textarea className="regex-test-expanded-input" autoFocus value={activeRegexInput} onChange={event => updateRegexTestInput(event.target.value)}/><footer><span>正则结果会在工作台实时更新。</span><button className="button primary" onClick={() => setRegexTestExpanded(false)}>完成</button></footer></section></div>}
