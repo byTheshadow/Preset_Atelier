@@ -212,5 +212,8 @@ export function restoreWorkspace(input: unknown): CharacterWorkspace | null {
 
 export function cardForExport(draft: CharacterDraft): TavernCardV2 {
   const alternateGreetings = draft.greetings.slice(1).filter(greeting => greeting.active).map(greeting => greeting.content);
-  return { ...draft.card, spec: draft.card.spec, spec_version: draft.card.spec_version, data: { ...draft.card.data, first_mes: draft.greetings[0]?.content ?? '', alternate_greetings: alternateGreetings } };
+  const groupOnlyGreetings = draft.card.spec === 'chara_card_v3'
+    ? (Array.isArray(draft.card.data.group_only_greetings) ? draft.card.data.group_only_greetings : [])
+    : draft.card.data.group_only_greetings;
+  return { ...draft.card, spec: draft.card.spec, spec_version: draft.card.spec_version, data: { ...draft.card.data, first_mes: draft.greetings[0]?.content ?? '', alternate_greetings: alternateGreetings, ...(draft.card.spec === 'chara_card_v3' ? { group_only_greetings: groupOnlyGreetings } : {}) } };
 }

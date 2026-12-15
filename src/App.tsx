@@ -233,7 +233,12 @@ function applyRegexScript(input: string, findRegex: string, replaceString: strin
 function sanitizePreviewHtml(source: string) {
   if (typeof DOMParser === 'undefined') return '';
   const document = new DOMParser().parseFromString(`<div>${source}</div>`, 'text/html');
-  document.querySelectorAll('script,iframe,object,embed,form,link,meta,style').forEach(node => node.remove());
+  document.querySelectorAll('style').forEach(node => {
+    node.textContent = (node.textContent ?? '')
+      .replace(/@import[^;]+;/gi, '')
+      .replace(/url\s*\(\s*(['"]?)(?:https?:|data:|javascript:)[^)]*\1\s*\)/gi, 'none');
+  });
+  document.querySelectorAll('script,iframe,object,embed,form,link,meta').forEach(node => node.remove());
   document.querySelectorAll('*').forEach(element => {
     [...element.attributes].forEach(attribute => {
       if (attribute.name.toLowerCase().startsWith('on') || /^(javascript|data):/i.test(attribute.value)) element.removeAttribute(attribute.name);

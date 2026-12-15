@@ -55,6 +55,43 @@ const regexScriptsShareIdentity = (left: RegexScriptRecord, right: RegexScriptRe
   return leftIds.some(id => rightIds.includes(id));
 };
 
+function simulateCharacterBook(book: CharacterBook | undefined, input: string) {
+  if (!book) return { before: [] as CharacterBookEntry[], after: [] as CharacterBookEntry[], skipped: [] as CharacterBookEntry[], text: '', truncated: false };
+  const matched = new Set<number>();
+  const skipped: CharacterBookEntry[] = [];
+  const before: CharacterBookEntry[] = [];
+  const after: CharacterBookEntry[] = [];
+  let scanText = input;
+  const rounds = book.recursive_scanning ? Math.max(1, book.entries.length + 1) : 1;
+  const matches = (entry: CharacterBookEntry) => {
+    if (!entry.enabled || matched.has(entry.id ?? -1)) return false;
+    if (entry.constant) return true;
+    const haystack = entry.case_sensitive ? scanText : scanText.toLocaleLowerCase();
+    const includes = (value: string) => haystack.includes(entry.case_sensitive ? value : value.toLocaleLowerCase());
+    const primary = entry.keys.some(key => key && includes(key));
+    if (!primary) return false;
+    return !entry.selective || Boolean(entry.secondary_keys?.length && entry.secondary_keys.some(key => key && includes(key)));
+  };
+  for (let round = 0; round < rounds; round += 1) {
+    const candidates = book.entries
+      .map((entry, index) => ({ entry, index }))
+      .filter(({ entry }) => matches(entry))
+      .sort((left, right) => (right.entry.priority ?? 0) - (left.entry.priority ?? 0) || left.entry.insertion_order - right.entry.insertion_order || left.index - right.index);
+    if (!candidates.length) break;
+    for (const { entry } of candidates) {
+      const id = entry.id ?? book.entries.indexOf(entry);
+      matched.add(id);
+      const budget = book.token_budget ?? 0;
+      const currentTokens = [...before, ...after].reduce((sum, item) => sum + Math.ceil(item.content.length / 4), 0);
+      if (budget > 0 && currentTokens + Math.ceil(entry.content.length / 4) > budget) { skipped.push(entry); continue; }
+      (entry.position === 'after_char' ? after : before).push(entry);
+      scanText += `\n${entry.content}`;
+    }
+    if (!book.recursive_scanning) break;
+  }
+  return { before, after, skipped, text: [...before, ...after].map(entry => entry.content).join('\n\n'), truncated: skipped.length > 0 };
+}
+
 function FieldHint({ field, description }: { field: string; description: string }) {
   const id = useId();
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -108,6 +145,8 @@ export default function CharacterCardPage() {
   const [v3AssetsText, setV3AssetsText] = useState('');
   const [extensionError, setExtensionError] = useState('');
   const [introExpanded, setIntroExpanded] = useState(false);
+  const [bookContentExpanded, setBookContentExpanded] = useState(false);
+  const [greetingRenderEnabled, setGreetingRenderEnabled] = useState(false);
   const [regexWorkbenchOpen, setRegexWorkbenchOpen] = useState(false);
   const [regexWorkbenchMaximized, setRegexWorkbenchMaximized] = useState(false);
   const [regexTestExpanded, setRegexTestExpanded] = useState(false);
@@ -115,6 +154,7 @@ export default function CharacterCardPage() {
   const [regexFind, setRegexFind] = useState('/<KAI>\\s+([\\s\\S]*?)<\\/KAI>/gi');
   const [regexReplace, setRegexReplace] = useState('<div class="opening-intro">$1</div>\n{{buttons}}');
   const [regexTrim, setRegexTrim] = useState('');
+  const [regexOutputDraft, setRegexOutputDraft] = useState<string | null>(null);
   const [regexPlacement, setRegexPlacement] = useState<number[]>([2]);
   const [regexTarget, setRegexTarget] = useState<'opening' | 'status'>('opening');
   const [regexOptions, setRegexOptions] = useState<Record<RegexTarget, RegexRuntimeOptions>>(() => structuredClone(DEFAULT_REGEX_OPTIONS));
@@ -122,6 +162,7 @@ export default function CharacterCardPage() {
   const [statusRegexFind, setStatusRegexFind] = useState('/\\b(HP|Mood|Location):\\s*([^|]+)/gi');
   const [statusRegexReplace, setStatusRegexReplace] = useState('<span class="status-chip"><b>$1</b> $2</span>');
   const [statusRegexTrim, setStatusRegexTrim] = useState('');
+  const [bookTestInput, setBookTestInput] = useState('在旧车站等待澄音。');
   const [statusRegexPlacement, setStatusRegexPlacement] = useState<number[]>([2]);
   const [regexImportedExtras, setRegexImportedExtras] = useState<{ opening: RegexScriptRecord; status: RegexScriptRecord }>({ opening: {}, status: {} });
   const [regexEditingIds, setRegexEditingIds] = useState<{ opening: string | number | null; status: string | number | null }>({ opening: null, status: null });
@@ -143,6 +184,7 @@ export default function CharacterCardPage() {
   const book = card.data.character_book;
   const entries = book?.entries ?? [];
   const entry = entries[selectedEntry];
+  const bookSimulation = useMemo(() => simulateCharacterBook(book, bookTestInput), [book, bookTestInput]);
   const activeGreetings = greetings.slice(1).filter(greeting => greeting.active);
   const scopedRegexScripts = (Array.isArray(card.data.extensions.regex_scripts) ? card.data.extensions.regex_scripts : []).filter((item): item is RegexScriptRecord => Boolean(item && typeof item === 'object' && !Array.isArray(item)));
   const openingButtons = activeGreetings.map((greeting, index) => `<button class="open-btn" data-swipe="${index + 1}">${String(index + 1).padStart(2, '0')}. ${greeting.title.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char] ?? char)}</button>`).join('');
@@ -200,13 +242,27 @@ export default function CharacterCardPage() {
       const root = doc.body.firstElementChild;
       if (!root) return { html: '', filtered: true };
       const before = root.innerHTML;
-      root.querySelectorAll('script,iframe,object,embed,form,link,meta,style').forEach(node => node.remove());
+      root.querySelectorAll('style').forEach(node => {
+        node.textContent = (node.textContent ?? '')
+          .replace(/@import[^;]+;/gi, '')
+          .replace(/url\s*\(\s*(['"]?)(?:https?:|data:|javascript:)[^)]*\1\s*\)/gi, 'none');
+      });
+      root.querySelectorAll('script,iframe,object,embed,form,link,meta').forEach(node => node.remove());
       root.querySelectorAll('*').forEach(element => [...element.attributes].forEach(attribute => {
         if (attribute.name.toLowerCase().startsWith('on') || /^(javascript|data):/i.test(attribute.value)) element.removeAttribute(attribute.name);
       }));
       return { html: root.innerHTML, filtered: before !== root.innerHTML };
     };
     try {
+      const inactiveReason = activeRegexOptions.disabled
+        ? '规则已 Disabled，SillyTavern 不会执行'
+        : !activeRegexPlacement.includes(2)
+          ? '当前测试输入按 AI Response 模拟；作用范围未包含 2'
+          : '';
+      if (inactiveReason) {
+        const sanitized = sanitize(activeRegexInput);
+        return { output: activeRegexInput, html: sanitized.html, filtered: sanitized.filtered, matchCount: 0, pattern: '', error: '', skippedReason: inactiveReason, swipeNumbers: [] as number[], sequential: false };
+      }
       const escapeRegex = (value: string) => value.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
       const previewMacros = (value: string) => activeRegexOptions.substituteRegex === 0 ? value : value.replace(/\{\{([^{}]+)\}\}/gi, (whole, macro: string) => {
         if (!['char', 'character'].includes(macro.trim().toLowerCase())) return whole;
@@ -221,7 +277,9 @@ export default function CharacterCardPage() {
         pattern = new RegExp(source.slice(1, closing), source.slice(closing + 1));
       } else pattern = new RegExp(source);
       const trims = activeRegexTrim.split(/\r?\n/).filter(value => value.length > 0);
-      const replacement = activeRegexReplace.replace(/\{\{buttons\}\}/gi, regexTarget === 'opening' ? `<div class="opening-list">${openingButtons}</div>` : '');
+      const replacement = activeRegexReplace
+        .replace(/\{\{buttons\}\}/gi, regexTarget === 'opening' ? `<div class="opening-list">${openingButtons}</div>` : '')
+        .replace(/\{\{(char|character)\}\}/gi, card.data.name);
       const trimValue = (value: unknown) => trims.reduce((result, item) => result.replaceAll(item, ''), String(value ?? ''));
       let matchCount = 0;
       const output = activeRegexInput.replace(pattern, (...args: unknown[]) => {
@@ -230,18 +288,40 @@ export default function CharacterCardPage() {
         const offsetIndex = args.findIndex((value, index) => index > 0 && typeof value === 'number');
         const captureValues = args.slice(1, offsetIndex < 0 ? undefined : offsetIndex).map(value => String(value ?? ''));
         const namedGroups = args.length && args[args.length - 1] && typeof args[args.length - 1] === 'object' ? args[args.length - 1] as Record<string, unknown> : {};
-        const replacementWithMatch = replacement.replace(/\{\{match\}\}/gi, '$0').replace(/\$\$/g, '$');
-        return replacementWithMatch.replace(/\$(\d+)|\$<([^>]+)>/g, (_, number: string, name: string) => number ? trimValue(number === '0' ? matched : captureValues[Number(number) - 1]) : trimValue(namedGroups[name]));
+        const replacementWithMatch = replacement.replace(/\{\{match\}\}/gi, '$0').replace(/\$&/g, '$0').replace(/\$\$/g, '$');
+        const expanded = replacementWithMatch.replace(/\$(\d+)|\$<([^>]+)>/g, (_, number: string, name: string) => number ? (number === '0' ? matched : captureValues[Number(number) - 1] ?? '') : String(namedGroups[name] ?? ''));
+        return trimValue(expanded);
       });
-      const sanitized = sanitize(output);
+      const renderedOutput = activeRegexOptions.promptOnly && !activeRegexOptions.markdownOnly ? activeRegexInput : output;
+      const sanitized = sanitize(renderedOutput);
       const swipeNumbers = [...sanitized.html.matchAll(/data-swipe=["'](\d+)["']/g)].map(match => Number(match[1]));
       const sequential = regexTarget === 'status' || (swipeNumbers.length === activeGreetings.length && swipeNumbers.every((number, index) => number === index + 1));
-      return { output, html: sanitized.html, filtered: sanitized.filtered, matchCount, pattern: pattern.toString(), error: '', swipeNumbers, sequential };
+      return { output, html: sanitized.html, filtered: sanitized.filtered, matchCount, pattern: pattern.toString(), error: '', skippedReason: '', swipeNumbers, sequential };
     } catch (error) {
       const sanitized = sanitize(activeRegexInput);
-      return { output: activeRegexInput, html: sanitized.html, filtered: sanitized.filtered, matchCount: 0, pattern: '', error: error instanceof Error ? error.message : '正则表达式无效', swipeNumbers: [] as number[], sequential: false };
+      return { output: activeRegexInput, html: sanitized.html, filtered: sanitized.filtered, matchCount: 0, pattern: '', error: error instanceof Error ? error.message : '正则表达式无效', skippedReason: '', swipeNumbers: [] as number[], sequential: false };
     }
-  }, [activeRegexFind, activeRegexReplace, activeRegexTrim, activeRegexInput, regexTarget, openingButtons, activeGreetings.length, activeRegexOptions.substituteRegex, card.data.name]);
+  }, [activeRegexFind, activeRegexReplace, activeRegexTrim, activeRegexInput, activeRegexPlacement, activeRegexOptions.disabled, activeRegexOptions.markdownOnly, activeRegexOptions.promptOnly, activeRegexOptions.substituteRegex, regexTarget, openingButtons, activeGreetings.length, card.data.name]);
+
+  const editedRegexHtml = useMemo(() => {
+    if (regexOutputDraft === null) return regexPreview.html;
+    if (typeof DOMParser === 'undefined') return '';
+    const doc = new DOMParser().parseFromString(`<div>${regexOutputDraft}</div>`, 'text/html');
+    const root = doc.body.firstElementChild;
+    if (!root) return '';
+    root.querySelectorAll('style').forEach(node => {
+      node.textContent = (node.textContent ?? '')
+        .replace(/@import[^;]+;/gi, '')
+        .replace(/url\s*\(\s*(['"]?)(?:https?:|data:|javascript:)[^)]*\1\s*\)/gi, 'none');
+    });
+    root.querySelectorAll('script,iframe,object,embed,form,link,meta').forEach(node => node.remove());
+    root.querySelectorAll('*').forEach(element => [...element.attributes].forEach(attribute => {
+      if (attribute.name.toLowerCase().startsWith('on') || /^(javascript|data):/i.test(attribute.value)) element.removeAttribute(attribute.name);
+    }));
+    return root.innerHTML;
+  }, [regexOutputDraft, regexPreview.html]);
+
+  useEffect(() => { setRegexOutputDraft(null); }, [activeRegexFind, activeRegexReplace, activeRegexTrim, activeRegexInput, activeRegexPlacement, activeRegexOptions.disabled, activeRegexOptions.markdownOnly, activeRegexOptions.promptOnly, activeRegexOptions.substituteRegex, regexTarget]);
 
   useEffect(() => { setBookExtensionsText(JSON.stringify(book?.extensions ?? {}, null, 2)); }, [activeDraft.id, book?.extensions]);
   useEffect(() => { setEntryExtensionsText(JSON.stringify(entry?.extensions ?? {}, null, 2)); }, [activeDraft.id, selectedEntry, entry?.extensions]);
@@ -536,23 +616,18 @@ export default function CharacterCardPage() {
     console[kind === 'error' ? 'error' : 'warn']('[开场白跳转] ' + message);
   };
   let swipeBusy = false;
-  const handleSwipeClick = async function (event) {
-    const target = event.target;
-    if (!target || typeof target.closest !== 'function') return;
-    const button = target.closest('[data-swipe]');
-    if (!button) return;
-    const index = Number(button.getAttribute('data-swipe'));
+  const jumpToSwipe = async function (index) {
     if (!Number.isInteger(index) || index < 1) return;
     console.log('[开场白跳转] 捕获到点击，跳转到 swipe ' + index);
-    event.preventDefault();
-    event.stopPropagation();
     const context = getContext();
-    const chat = context?.chat?.[0];
-    if (!context || !chat || !Array.isArray(chat.swipes) || chat.swipes.length <= index) {
+    const chat = Array.isArray(context?.chat) ? context.chat : [];
+    const messageIndex = chat.findIndex((message, messagePosition) => messagePosition > 0 && !message?.is_user);
+    const firstRoleMessage = messageIndex >= 0 ? chat[messageIndex] : undefined;
+    if (!context || !firstRoleMessage || !Array.isArray(firstRoleMessage.swipes) || firstRoleMessage.swipes.length <= index) {
       notify('warning', '对应开场白 swipe 不存在，请确认首条消息已包含该开场白。', '跳转失败');
       return;
     }
-    if (context.groupId && chat.is_user) {
+    if (context.groupId && firstRoleMessage.is_user) {
       notify('warning', '群聊当前首条消息不是角色回复，未执行开场白跳转。', '跳转失败');
       return;
     }
@@ -571,8 +646,8 @@ export default function CharacterCardPage() {
         await context.swipe.to(index);
         console.log('[开场白跳转] 已通过公开 swipe 接口切换到 ' + index);
       } else {
-        chat.swipe_id = index;
-        chat.mes = chat.swipes[index];
+        firstRoleMessage.swipe_id = index;
+        firstRoleMessage.mes = firstRoleMessage.swipes[index];
         await context.saveChat();
         await context.reloadCurrentChat();
         console.log('[开场白跳转] 已通过兼容回退保存并重新加载 swipe ' + index);
@@ -583,6 +658,27 @@ export default function CharacterCardPage() {
     } finally {
       swipeBusy = false;
     }
+  };
+  const handleSwipeClick = function (event) {
+    const target = event.target;
+    if (!target || typeof target.closest !== 'function') return;
+    const button = target.closest('[data-swipe]');
+    if (!button) return;
+    const index = Number(button.getAttribute('data-swipe'));
+    if (!Number.isInteger(index) || index < 1) return;
+    event.preventDefault();
+    event.stopPropagation();
+    void jumpToSwipe(index);
+  };
+  const officialButtonNames = ${JSON.stringify(activeGreetings.map((_, index) => `开场白 ${String(index + 1).padStart(2, '0')}`))};
+  const bindOfficialButtons = () => {
+    try {
+      const getButtonEventFn = typeof hostWin.getButtonEvent === 'function' ? hostWin.getButtonEvent.bind(hostWin) : (typeof getButtonEvent === 'function' ? getButtonEvent : null);
+      const eventOnFn = typeof hostWin.eventOn === 'function' ? hostWin.eventOn.bind(hostWin) : (typeof eventOn === 'function' ? eventOn : null);
+      if (!getButtonEventFn || !eventOnFn) return;
+      officialButtonNames.forEach((name, index) => eventOnFn(getButtonEventFn(name), () => { void jumpToSwipe(index + 1); }));
+      console.log('[开场白跳转] Tavern Helper 官方按钮事件已绑定');
+    } catch (error) { console.warn('[开场白跳转] 官方按钮事件不可用', error); }
   };
   const bindToDocument = (doc) => {
     if (!doc || typeof doc.addEventListener !== 'function') return;
@@ -595,12 +691,13 @@ export default function CharacterCardPage() {
   };
   bindToDocument(currentWin.document);
   try { bindToDocument(hostWin.document); } catch { /* cross-origin WindowProxy */ }
+  bindOfficialButtons();
 })();
 `;
   const buildTavernHelperScript = (content: string) => ({
     type: 'script', enabled: true, name: `${card.data.name} · 开场白跳转`, id: crypto.randomUUID(), content,
     info: '由角色卡工坊生成：点击介绍页中的 data-swipe 按钮切换首条消息。',
-    button: { enabled: false, buttons: [] }, data: {}, export_with: { data: true, button: true },
+    button: { enabled: true, buttons: activeGreetings.map((greeting, index) => ({ name: `开场白 ${String(index + 1).padStart(2, '0')}`, visible: true, description: greeting.title })) }, data: {}, export_with: { data: true, button: true },
   });
   const buildRegexPayload = (target: 'opening' | 'status') => {
     const findRegex = target === 'opening' ? regexFind : statusRegexFind;
@@ -608,8 +705,11 @@ export default function CharacterCardPage() {
     const trimStrings = (target === 'opening' ? regexTrim : statusRegexTrim).split(/\r?\n/).filter(value => value.length > 0);
     const placement = target === 'opening' ? regexPlacement : statusRegexPlacement;
     const extras = regexImportedExtras[target];
+    const legacyPlacement = Array.isArray(extras[REGEX_LEGACY_PLACEMENT_KEY])
+      ? extras[REGEX_LEGACY_PLACEMENT_KEY].filter((value): value is number => typeof value === 'number' && Number.isInteger(value))
+      : [];
     const scriptName = regexScriptNames[target] ?? `${card.data.name} · ${target === 'opening' ? '开场白导航' : '状态栏美化'}`;
-    return { ...extras, id: regexEditingIds[target] ?? crypto.randomUUID(), scriptName, [REGEX_EDITOR_TARGET_KEY]: target, findRegex, replaceString, trimStrings, placement, ...regexOptions[target] };
+    return { ...extras, id: regexEditingIds[target] ?? crypto.randomUUID(), scriptName, [REGEX_EDITOR_TARGET_KEY]: target, findRegex, replaceString, trimStrings, placement: [...new Set([...placement, ...legacyPlacement])], ...regexOptions[target] };
   };
   const saveRegexToCharacter = () => {
     if (!activeRegexPlacement.length) { notify('至少选择一个正则作用范围'); return; }
@@ -680,7 +780,7 @@ export default function CharacterCardPage() {
       const parsed: unknown = JSON.parse(await file.text());
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('只支持单个 SillyTavern Regex JSON 对象');
       const source = parsed as Record<string, unknown>;
-      if (typeof source.findRegex !== 'string' || typeof source.replaceString !== 'string' || !Array.isArray(source.trimStrings) || !source.trimStrings.every(item => typeof item === 'string') || !Array.isArray(source.placement) || !source.placement.every(item => Number.isInteger(item))) throw new Error('缺少 SillyTavern Regex 必需字段；作用范围必须是整数数组');
+      if (typeof source.findRegex !== 'string' || (source.replaceString !== undefined && typeof source.replaceString !== 'string') || (source.replace_file !== undefined && typeof source.replace_file !== 'string') || (!Array.isArray(source.trimStrings) || !source.trimStrings.every(item => typeof item === 'string')) || !Array.isArray(source.placement) || !source.placement.every(item => Number.isInteger(item))) throw new Error('缺少 SillyTavern Regex 必需字段；作用范围必须是整数数组');
       const target = source[REGEX_EDITOR_TARGET_KEY] === 'opening' || source[REGEX_EDITOR_TARGET_KEY] === 'status' ? source[REGEX_EDITOR_TARGET_KEY] : regexTarget;
       const extras = getRegexExtras(source as RegexScriptRecord);
       const legacyPlacement = source.placement.filter((value): value is number => !VALID_REGEX_PLACEMENTS.includes(value));
@@ -692,8 +792,9 @@ export default function CharacterCardPage() {
       setRegexOptions(currentOptions => ({ ...currentOptions, [target]: normalizeRegexOptions(source, DEFAULT_REGEX_OPTIONS[target]) }));
       setRegexTarget(target);
       const placement = normalizeRegexPlacement(source.placement);
-      if (target === 'status') { setStatusRegexFind(source.findRegex); setStatusRegexReplace(source.replaceString); setStatusRegexTrim(source.trimStrings.join('\n')); setStatusRegexPlacement(placement.length ? placement : [2]); }
-      else { setRegexFind(source.findRegex); setRegexReplace(source.replaceString); setRegexTrim(source.trimStrings.join('\n')); setRegexPlacement(placement.length ? placement : [2]); }
+      const replaceString = typeof source.replaceString === 'string' ? source.replaceString : '';
+      if (target === 'status') { setStatusRegexFind(source.findRegex); setStatusRegexReplace(replaceString); setStatusRegexTrim(source.trimStrings.join('\n')); setStatusRegexPlacement(placement.length ? placement : [2]); }
+      else { setRegexFind(source.findRegex); setRegexReplace(replaceString); setRegexTrim(source.trimStrings.join('\n')); setRegexPlacement(placement.length ? placement : [2]); }
       notify(`已导入到当前${target === 'status' ? '状态栏' : '介绍页'}正则编辑器${legacyPlacement.length ? '；旧版作用范围已标记并按当前引擎范围预览' : ''}`);
     } catch (error) { notify(error instanceof Error ? `正则导入失败：${error.message}` : '正则导入失败：文件格式不正确'); }
     if (regexFileRef.current) regexFileRef.current.value = '';
@@ -744,8 +845,8 @@ export default function CharacterCardPage() {
           <div className="greeting-card" role="group" aria-label="当前开场白编辑卡片">
             <div className="greeting-card-meta"><span className="greeting-card-kind">{current.id === 'intro' ? 'INTRODUCTION PAGE' : 'ALTERNATE GREETING'}</span><span className="field-key">{current.id === 'intro' ? 'first_mes' : `alternate_greetings[${Math.max(0, greetings.findIndex(item => item.id === current.id) - 1)}]`}</span></div>
             {current.id === 'intro' ? <input className="greeting-title-input" value={current.title} onChange={event => updateGreeting('title', event.target.value)} aria-label="介绍页标题"/> : <input className="greeting-title-input" value={current.title} onChange={event => updateGreeting('title', event.target.value)} aria-label="开场白标题"/>}
-            <textarea className="greeting-content-input greeting-stage-content" value={current.content} onChange={event => updateGreeting('content', event.target.value)} aria-label="开场白正文"/>
-            <div className="greeting-card-actions"><span className="muted">{current.id === 'intro' ? '介绍页不会占用 alternate_greetings 序号。' : `导出序号：Swipe ${Math.max(1, greetings.findIndex(item => item.id === current.id))}`}</span><div className="opening-actions"><button className="button subtle insert-greeting-button" onClick={() => insertGreetingAfter(greetings.findIndex(item => item.id === current.id))}><Plus size={13}/> {current.id === 'intro' ? '新增开场白' : '在此后新增'}</button>{current.id === 'intro' ? <><button className="icon-button" title="放大编辑与预览" aria-label="放大编辑与预览" onClick={() => setIntroExpanded(true)}><Maximize2 size={15}/></button><button className="button subtle opening-workbench-button" onClick={() => setRegexWorkbenchOpen(true)}><WandSparkles size={14}/> 正则工作台</button></> : <><button className="icon-button" title="上移" aria-label="上移开场白" disabled={greetings.findIndex(item => item.id === current.id) <= 1} onClick={() => moveGreeting(-1)}><ArrowUp size={15}/></button><button className="icon-button" title="下移" aria-label="下移开场白" disabled={greetings.findIndex(item => item.id === current.id) >= greetings.length - 1} onClick={() => moveGreeting(1)}><ArrowDown size={15}/></button><button className="icon-button remove-opening" title="删除开场白" aria-label="删除开场白" onClick={deleteGreeting}><Trash2 size={15}/></button></>}</div></div>
+            {current.id === 'intro' && greetingRenderEnabled ? <div className="greeting-render-preview" role="region" aria-label="开场白渲染预览" dangerouslySetInnerHTML={{ __html: regexPreview.html }}/> : <textarea className="greeting-content-input greeting-stage-content" value={current.content} onChange={event => updateGreeting('content', event.target.value)} aria-label="开场白正文"/>}
+            <div className="greeting-card-actions"><span className="muted">{current.id === 'intro' ? greetingRenderEnabled ? '已按当前开场正则渲染；点击“编辑源码”返回文字编辑。' : '介绍页不会占用 alternate_greetings 序号。' : `导出序号：Swipe ${Math.max(1, greetings.findIndex(item => item.id === current.id))}`}</span><div className="opening-actions"><button className="button subtle insert-greeting-button" onClick={() => insertGreetingAfter(greetings.findIndex(item => item.id === current.id))}><Plus size={13}/> {current.id === 'intro' ? '新增开场白' : '在此后新增'}</button>{current.id === 'intro' ? <><button className={`button subtle greeting-render-toggle ${greetingRenderEnabled ? 'active' : ''}`} onClick={() => { setRegexTarget('opening'); setGreetingRenderEnabled(value => !value); }}><Sparkles size={13}/> {greetingRenderEnabled ? '编辑源码' : '开启渲染'}</button><button className="icon-button" title="放大编辑与预览" aria-label="放大编辑与预览" onClick={() => setIntroExpanded(true)}><Maximize2 size={15}/></button><button className="button subtle opening-workbench-button" onClick={() => setRegexWorkbenchOpen(true)}><WandSparkles size={14}/> 正则工作台</button></> : <><button className="icon-button" title="上移" aria-label="上移开场白" disabled={greetings.findIndex(item => item.id === current.id) <= 1} onClick={() => moveGreeting(-1)}><ArrowUp size={15}/></button><button className="icon-button" title="下移" aria-label="下移开场白" disabled={greetings.findIndex(item => item.id === current.id) >= greetings.length - 1} onClick={() => moveGreeting(1)}><ArrowDown size={15}/></button><button className="icon-button remove-opening" title="删除开场白" aria-label="删除开场白" onClick={deleteGreeting}><Trash2 size={15}/></button></>}</div></div>
           </div>
           <div className="greeting-pager" aria-label="开场白分页"><button className="icon-button" type="button" aria-label="上一条开场白" onClick={() => navigateGreeting(-1)} disabled={greetings.findIndex(item => item.id === current.id) <= 0}><ArrowLeft size={16}/></button>{greetings.map((greeting, index) => <button draggable={index > 0} onDragStart={() => index > 0 && setDraggingGreetingId(greeting.id)} onDragOver={event => { if (draggingGreetingId && index > 0) event.preventDefault(); }} onDrop={() => draggingGreetingId && reorderGreeting(draggingGreetingId, index)} onDragEnd={() => setDraggingGreetingId(null)} type="button" key={greeting.id} className={`greeting-page-button ${greeting.id === current.id ? 'active' : ''} ${draggingGreetingId === greeting.id ? 'dragging' : ''}`} aria-label={`跳转到${index === 0 ? '介绍页' : `第 ${index} 条开场白`}`} aria-current={greeting.id === current.id ? 'page' : undefined} onClick={() => setSelected(greeting.id)}>{String(index).padStart(2, '0')}</button>)}<button className="icon-button" type="button" aria-label="下一条开场白" onClick={() => navigateGreeting(1)} disabled={greetings.findIndex(item => item.id === current.id) >= greetings.length - 1}><ChevronRight size={16}/></button></div>
           <p className="greeting-swipe-hint">可左右滑动切换，也可以使用分页按钮或键盘焦点操作。</p>
@@ -769,8 +870,13 @@ export default function CharacterCardPage() {
             {extensionError && <p className="extension-error field-wide" role="status">{extensionError}</p>}
           </div>}
           {book && entry && <section className="book-content-editor" aria-labelledby="book-content-editor-title">
-            <div className="field-group-title field-wide"><strong id="book-content-editor-title">当前条目正文</strong><span>命中关键词后注入提示词的主要内容；这里是角色书最常用的编辑区。</span></div>
+            <div className="book-content-heading"><div className="field-group-title"><strong id="book-content-editor-title">当前条目正文</strong><span>命中关键词后注入提示词的主要内容；这里是角色书最常用的编辑区。</span></div><button type="button" className="button subtle book-content-expand-button" onClick={() => setBookContentExpanded(true)}><Maximize2 size={13}/> 沉浸式编辑</button></div>
             <label className="field-wide"><span className="field-caption">条目内容 <span className="field-key">content</span></span><textarea className="book-content-textarea" aria-label="当前条目正文" placeholder="输入该条目要注入提示词的正文内容" value={entry.content} onChange={event => updateEntry(current => ({ ...current, content: event.target.value }))}/></label>
+          </section>}
+          {book && <section className="book-simulation-panel" aria-labelledby="book-simulation-title">
+            <div className="book-content-heading"><div className="field-group-title"><strong id="book-simulation-title">角色书命中模拟</strong><span>按当前输入模拟关键词、次关键词、优先级、插入位置、递归扫描和 Token 预算。</span></div><span className="field-key">仅用于预览</span></div>
+            <textarea className="book-simulation-input" aria-label="角色书测试输入" value={bookTestInput} onChange={event => setBookTestInput(event.target.value)} placeholder="输入一段聊天或提示词上下文，例如：在旧车站等待澄音。"/>
+            <div className="book-simulation-result"><div className="book-simulation-matches"><span>命中 {bookSimulation.before.length + bookSimulation.after.length} 条</span>{bookSimulation.skipped.length > 0 && <span className="book-simulation-warning">预算截断 {bookSimulation.skipped.length} 条</span>}</div><div className="book-simulation-entry-list">{[...bookSimulation.before, ...bookSimulation.after].map(item => <span key={String(item.id)}>{item.name || item.comment || `条目 ${item.id ?? ''}`}</span>)}{!bookSimulation.before.length && !bookSimulation.after.length && <small>没有条目命中；常驻条目或关键词匹配后会显示在这里。</small>}</div><pre>{bookSimulation.text || '（没有注入内容）'}</pre></div>
           </section>}
           {book && <div className="book-entry-strip"><div><strong>条目</strong><small>{entries.length} 条</small></div><button className="icon-button add" onClick={addBookEntry} title="新增条目"><Plus size={16}/></button></div>}
         </>}
@@ -811,6 +917,7 @@ export default function CharacterCardPage() {
       </aside>}
     </main>
     {introExpanded && <div className="card-modal-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setIntroExpanded(false); }}><section className="card-modal intro-modal" role="dialog" aria-modal="true" aria-labelledby="intro-modal-title"><header><div><span className="eyebrow">INTRODUCTION PAGE</span><h2 id="intro-modal-title">放大编辑与预览</h2></div><button className="icon-button" aria-label="关闭" onClick={() => setIntroExpanded(false)}><X size={17}/></button></header><div className="intro-modal-grid"><label>介绍页源码<textarea autoFocus value={greetings[0].content} onChange={event => updateDraft(draft => ({ ...draft, greetings: draft.greetings.map((item, index) => index === 0 ? { ...item, content: event.target.value } : item), card: { ...draft.card, data: { ...draft.card.data, first_mes: event.target.value } } }))}/></label><section><div className="regex-preview-label">安全过滤后的 HTML 预览</div><div className="intro-html-preview" dangerouslySetInnerHTML={{ __html: regexPreview.html }}/>{regexPreview.filtered && <small className="preview-filter-note">预览已移除脚本、危险元素或内联事件。</small>}</section></div><footer><span>预览不会执行脚本；角色卡仍保存原始 HTML 文本。</span><button className="button primary" onClick={() => setIntroExpanded(false)}>完成</button></footer></section></div>}
+    {bookContentExpanded && entry && <div className="card-modal-backdrop book-content-modal-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setBookContentExpanded(false); }}><section className="card-modal book-content-modal" role="dialog" aria-modal="true" aria-labelledby="book-content-modal-title"><header><div><span className="eyebrow">CHARACTER BOOK ENTRY</span><h2 id="book-content-modal-title">沉浸式编辑 · {entry.name || `条目 ${selectedEntry + 1}`}</h2></div><button className="icon-button" aria-label="关闭沉浸式编辑" onClick={() => setBookContentExpanded(false)}><X size={17}/></button></header><p className="modal-description">当前内容会实时写回角色书条目；关键词、插入位置和开关仍在右侧面板管理。</p><textarea className="book-content-expanded-input" autoFocus value={entry.content} onChange={event => updateEntry(current => ({ ...current, content: event.target.value }))}/><footer><span>支持长文本写作；关闭窗口不会丢失内容。</span><button className="button primary" onClick={() => setBookContentExpanded(false)}>完成</button></footer></section></div>}
     {regexWorkbenchOpen && <div className={`card-modal-backdrop regex-workbench-backdrop ${regexWorkbenchMaximized ? 'maximized' : ''}`} role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setRegexWorkbenchOpen(false); }}>
       <section className={`card-modal regex-workbench-modal ${regexWorkbenchMaximized ? 'maximized' : ''}`} role="dialog" aria-modal="true" aria-labelledby="regex-modal-title">
         <header><div><span className="eyebrow">OPENING ROUTER</span><h2 id="regex-modal-title">正则工作台</h2></div><div className="workbench-window-actions"><button className="button subtle regex-import-button" onClick={() => regexFileRef.current?.click()}><FileUp size={13}/> 导入 JSON</button><input ref={regexFileRef} type="file" accept="application/json,.json" hidden onChange={event => importRegex(event.target.files?.[0])}/><button className="icon-button" aria-label={regexWorkbenchMaximized ? '退出全屏' : '放大到全屏'} title={regexWorkbenchMaximized ? '退出全屏' : '放大到全屏'} onClick={() => setRegexWorkbenchMaximized(value => !value)}>{regexWorkbenchMaximized ? <Minimize2 size={17}/> : <Maximize2 size={17}/>}</button><button className="icon-button" aria-label="关闭" onClick={() => setRegexWorkbenchOpen(false)}><X size={17}/></button></div></header>
@@ -820,9 +927,9 @@ export default function CharacterCardPage() {
          <div className="workbench-controls"><label className="regex-test-field"><span className="workbench-field-heading"><span className="workbench-field-title">测试输入<FieldHint field="测试输入" description="用一段真实文本检查规则的匹配、替换和 HTML 预览结果。"/></span><button type="button" className="field-expand-button" onClick={() => setRegexTestExpanded(true)}><Maximize2 size={13}/> 放大编辑</button></span><textarea value={activeRegexInput} onChange={event => updateRegexTestInput(event.target.value)} rows={4}/><small>{regexTarget === 'opening' ? '来源：当前介绍页 first_mes；修改会同步回介绍页。' : '可直接编辑状态栏样例，实时查看修改结果。'}</small></label><label><span className="workbench-label-with-hint">Find Regex<FieldHint field="Find Regex" description="用于匹配目标文本的 JavaScript 正则表达式；可使用 /表达式/gi 形式。"/></span><input value={activeRegexFind} onChange={event => setActiveRegexFind(event.target.value)} spellCheck={false}/></label><label><span className="workbench-label-with-hint">Replace With<FieldHint field="Replace With" description={'匹配成功后替换成的内容，支持 $1、$2、$<name> 和 {{match}}。'}/></span><textarea value={activeRegexReplace} onChange={event => setActiveRegexReplace(event.target.value)} rows={3}/><small>支持 $1、$2、{'{{match}}'}；{regexTarget === 'opening' ? <>用 {'{{buttons}}'} 插入开场按钮。</> : '状态栏规则不会生成开场按钮。'}</small></label><label><span className="workbench-label-with-hint">Trim Strings<FieldHint field="Trim Strings" description="在替换前从完整匹配文本中移除的片段，每行一项。"/></span><textarea value={activeRegexTrim} onChange={event => setActiveRegexTrim(event.target.value)} rows={2} placeholder="每行一个要从匹配文本中移除的片段"/></label></div>
          <fieldset className="regex-runtime-fieldset"><legend>运行语义<FieldHint field="运行语义" description="这些选项会随 Regex JSON 导出，并由 SillyTavern 在聊天显示、发出提示词、编辑消息和历史深度上下文中决定实际是否生效。"/></legend><div className="regex-runtime-grid"><label className="regex-option-toggle" title="禁用脚本；即使保存，SillyTavern 也不会运行它。"><input type="checkbox" checked={activeRegexOptions.disabled} onChange={event => updateActiveRegexOption('disabled', event.target.checked)}/><span>Disabled</span><small>暂不运行</small></label><label className="regex-option-toggle" title="只处理渲染到聊天界面的 Markdown 显示，不改变发给模型的提示词。"><input type="checkbox" checked={activeRegexOptions.markdownOnly} onChange={event => updateActiveRegexOption('markdownOnly', event.target.checked)}/><span>Markdown Only</span><small>只影响显示</small></label><label className="regex-option-toggle" title="只处理发给模型的提示词，不改变聊天界面的显示内容。"><input type="checkbox" checked={activeRegexOptions.promptOnly} onChange={event => updateActiveRegexOption('promptOnly', event.target.checked)}/><span>Prompt Only</span><small>只影响模型</small></label><label className="regex-option-toggle" title="消息被编辑后再次运行这条规则；关闭时，编辑已有消息不会触发它。"><input type="checkbox" checked={activeRegexOptions.runOnEdit} onChange={event => updateActiveRegexOption('runOnEdit', event.target.checked)}/><span>Run on Edit</span><small>编辑消息时运行</small></label><label className="regex-option-select"><span>Macros in Find Regex<FieldHint field="substituteRegex" description="控制 Find Regex 中的 {{user}}、{{char}} 等宏：0 不替换，1 使用原始值，2 使用正则转义后的值。当前预览只知道角色名，其他宏需在酒馆运行时解析。"/></span><select value={activeRegexOptions.substituteRegex} onChange={event => updateActiveRegexOption('substituteRegex', Number(event.target.value))}><option value={0}>Don't substitute</option><option value={1}>Substitute (raw)</option><option value={2}>Substitute (escaped)</option></select></label><label className="regex-depth-field"><span>Min Depth<FieldHint field="Min Depth" description="聊天深度下限：0 是最新消息，1 是上一条。空白或 -1 代表不限制，并会作用于 Continue 的消息。"/></span><input type="number" min="-1" max="9999" placeholder="Unlimited" value={activeRegexOptions.minDepth ?? ''} onChange={event => updateActiveRegexDepth('minDepth', event.target.value)}/></label><label className="regex-depth-field"><span>Max Depth<FieldHint field="Max Depth" description="聊天深度上限：只处理不比该数更深的消息；通常应大于 Min Depth。系统提示和工具提示不受此设置影响。"/></span><input type="number" min="0" max="9999" placeholder="Unlimited" value={activeRegexOptions.maxDepth ?? ''} onChange={event => updateActiveRegexDepth('maxDepth', event.target.value)}/></label></div></fieldset>
           <fieldset className="regex-scope-fieldset"><legend>作用范围<FieldHint field="作用范围" description="决定规则处理用户输入、AI 回复、Slash Commands、World Info 或 Reasoning 的哪类文本。它与 Markdown Only / Prompt Only 是两组独立条件。"/></legend>{[[1,'User Input','用户发送的内容'],[2,'AI Response','生成接口返回的 AI 消息'],[3,'Slash Commands','Slash Command 注入的内容'],[5,'World Info','注入提示词的世界书内容，需要 Prompt Only 或允许修改原始文本'],[6,'Reasoning','模型返回或后续提示词中的推理块']].map(([value,label,description]) => <label key={value} title={String(description)}><input type="checkbox" checked={activeRegexPlacement.includes(Number(value))} onChange={event => setActiveRegexPlacement(currentPlacement => event.target.checked ? [...new Set([...currentPlacement, Number(value)])].sort((a,b)=>a-b) : currentPlacement.filter(item => item !== Number(value)))}/><span>{String(label)}</span><FieldHint field={String(label)} description={String(description)}/></label>)}</fieldset>
-         <div className={`regex-workbench-status ${regexPreview.error ? 'error' : ''}`}>{regexPreview.error || `${regexPreview.matchCount} 个匹配 · ${regexPreview.pattern || '等待输入'}`}<span>{regexTarget === 'opening' ? `${regexPreview.swipeNumbers.length} 个 data-swipe · ${regexPreview.sequential ? '编号连续' : '编号检查未通过'}` : '普通状态栏预览 · 不会写入 alternate_greetings'} · {activeRegexOptions.promptOnly && activeRegexOptions.markdownOnly ? '显示 + 提示词' : activeRegexOptions.promptOnly ? '仅提示词' : activeRegexOptions.markdownOnly ? '仅显示' : '原始文本'}{regexPreview.filtered ? ' · 预览已过滤危险内容' : ''}</span></div>
+         <div className={`regex-workbench-status ${regexPreview.error ? 'error' : ''}`}>{regexPreview.error || regexPreview.skippedReason || `${regexPreview.matchCount} 个匹配 · ${regexPreview.pattern || '等待输入'}`}<span>{regexTarget === 'opening' ? `${regexPreview.swipeNumbers.length} 个 data-swipe · ${regexPreview.sequential ? '编号连续' : '编号检查未通过'}` : '普通状态栏预览 · 不会写入 alternate_greetings'} · {activeRegexOptions.promptOnly && activeRegexOptions.markdownOnly ? '显示 + 提示词' : activeRegexOptions.promptOnly ? '仅提示词' : activeRegexOptions.markdownOnly ? '仅显示' : '原始文本'}{regexPreview.filtered ? ' · 预览已过滤危险内容' : ''}</span></div>
          <p className="regex-preview-note">预览会模拟当前输入的替换、捕获组、Trim Strings 和 HTML 过滤；Run on Edit、Min/Max Depth 需要真实聊天编辑与楼层深度，Prompt Only 也要在酒馆发出提示词时才会体现。</p>
-        <div className="regex-workbench-preview"><section className="regex-source-pane"><div className="regex-preview-label">测试输入 <span className="field-key">可编辑</span></div><textarea className="regex-workbench-source-input" aria-label="正则测试输入" value={activeRegexInput} onChange={event => updateRegexTestInput(event.target.value)} spellCheck={false}/><div className="regex-preview-label regex-output-label">替换结果 / 源码</div><pre className="regex-workbench-output">{regexPreview.output}</pre></section><section className={`regex-render-pane ${previewDevice}`}><div className="regex-preview-toolbar"><span className="regex-preview-label">HTML 渲染结果</span><div className="regex-device-switch" role="group" aria-label="预览设备"><button type="button" aria-pressed={previewDevice === 'desktop'} className={previewDevice === 'desktop' ? 'active' : ''} onClick={() => setPreviewDevice('desktop')}><Monitor size={15}/> 电脑</button><button type="button" aria-pressed={previewDevice === 'mobile'} className={previewDevice === 'mobile' ? 'active' : ''} onClick={() => setPreviewDevice('mobile')}><Smartphone size={15}/> 手机</button></div></div><div className="regex-workbench-preview-stage"><div className="regex-workbench-html" dangerouslySetInnerHTML={{ __html: regexPreview.html }}/></div></section></div>
+         <div className="regex-workbench-preview"><section className="regex-source-pane"><div className="regex-preview-label">测试输入 <span className="field-key">可编辑</span></div><textarea className="regex-workbench-source-input" aria-label="正则测试输入" value={activeRegexInput} onChange={event => updateRegexTestInput(event.target.value)} spellCheck={false}/><div className="regex-preview-label regex-output-label">替换结果 / 源码 <span className="field-key">可编辑临时结果</span></div><textarea className="regex-workbench-output" aria-label="替换结果源码" value={regexOutputDraft ?? regexPreview.output} onChange={event => setRegexOutputDraft(event.target.value)} spellCheck={false}/></section><section className={`regex-render-pane ${previewDevice}`}><div className="regex-preview-toolbar"><span className="regex-preview-label">HTML 渲染结果</span><div className="regex-device-switch" role="group" aria-label="预览设备"><button type="button" aria-pressed={previewDevice === 'desktop'} className={previewDevice === 'desktop' ? 'active' : ''} onClick={() => setPreviewDevice('desktop')}><Monitor size={15}/> 电脑</button><button type="button" aria-pressed={previewDevice === 'mobile'} className={previewDevice === 'mobile' ? 'active' : ''} onClick={() => setPreviewDevice('mobile')}><Smartphone size={15}/> 手机</button></div></div><div className="regex-workbench-preview-stage"><div className="regex-workbench-html" dangerouslySetInnerHTML={{ __html: editedRegexHtml }}/></div></section></div>
          <div className="regex-workbench-footnote"><Info size={13}/><span>当前工作区上方的“角色专属正则”负责载入、保存、删除和导出；未标记的旧规则会按你当前选中的目标打开，不会根据名称猜测类型。</span></div>
          <footer><span>保存会写入当前角色的 Scoped Regex；测试输入只用于预览，不会改变运行时聊天历史。</span><div className="workbench-footer-actions"><button className="button subtle" onClick={exportCurrentRegex}>导出当前规则</button><button className="button primary" onClick={() => setRegexWorkbenchOpen(false)}>完成</button></div></footer>
       </section>
