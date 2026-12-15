@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type TouchEve
 import { AlertTriangle, ArrowDown, ArrowLeft, ArrowUp, BookOpen, Check, ChevronRight, FileDown, FileUp, FileText, Info, Link2, Maximize2, Minimize2, Monitor, Plus, Settings2, Smartphone, Sparkles, Trash2, WandSparkles, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { cardForExport, draftFromCard, normalizeCharacterCard, restoreWorkspace, starterWorkspace, type CharacterBook, type CharacterBookEntry, type CharacterDraft, type CharacterWorkspace, type GreetingEditorData, type JsonValue } from './character-card';
+import { simulateWorldInfo, splitSimulationMessages } from './world-info';
 
 type CharacterTextField = 'name' | 'description' | 'personality' | 'scenario' | 'first_mes' | 'mes_example' | 'creator_notes' | 'system_prompt' | 'post_history_instructions' | 'creator' | 'character_version';
 type RegexScriptRecord = Record<string, JsonValue>;
@@ -54,43 +55,6 @@ const regexScriptsShareIdentity = (left: RegexScriptRecord, right: RegexScriptRe
   const rightIds = [regexIdKey(right.id), regexIdKey(right[REGEX_ORIGINAL_ID_KEY])].filter((value): value is string => Boolean(value));
   return leftIds.some(id => rightIds.includes(id));
 };
-
-function simulateCharacterBook(book: CharacterBook | undefined, input: string) {
-  if (!book) return { before: [] as CharacterBookEntry[], after: [] as CharacterBookEntry[], skipped: [] as CharacterBookEntry[], text: '', truncated: false };
-  const matched = new Set<number>();
-  const skipped: CharacterBookEntry[] = [];
-  const before: CharacterBookEntry[] = [];
-  const after: CharacterBookEntry[] = [];
-  let scanText = input;
-  const rounds = book.recursive_scanning ? Math.max(1, book.entries.length + 1) : 1;
-  const matches = (entry: CharacterBookEntry) => {
-    if (!entry.enabled || matched.has(entry.id ?? -1)) return false;
-    if (entry.constant) return true;
-    const haystack = entry.case_sensitive ? scanText : scanText.toLocaleLowerCase();
-    const includes = (value: string) => haystack.includes(entry.case_sensitive ? value : value.toLocaleLowerCase());
-    const primary = entry.keys.some(key => key && includes(key));
-    if (!primary) return false;
-    return !entry.selective || Boolean(entry.secondary_keys?.length && entry.secondary_keys.some(key => key && includes(key)));
-  };
-  for (let round = 0; round < rounds; round += 1) {
-    const candidates = book.entries
-      .map((entry, index) => ({ entry, index }))
-      .filter(({ entry }) => matches(entry))
-      .sort((left, right) => (right.entry.priority ?? 0) - (left.entry.priority ?? 0) || left.entry.insertion_order - right.entry.insertion_order || left.index - right.index);
-    if (!candidates.length) break;
-    for (const { entry } of candidates) {
-      const id = entry.id ?? book.entries.indexOf(entry);
-      matched.add(id);
-      const budget = book.token_budget ?? 0;
-      const currentTokens = [...before, ...after].reduce((sum, item) => sum + Math.ceil(item.content.length / 4), 0);
-      if (budget > 0 && currentTokens + Math.ceil(entry.content.length / 4) > budget) { skipped.push(entry); continue; }
-      (entry.position === 'after_char' ? after : before).push(entry);
-      scanText += `\n${entry.content}`;
-    }
-    if (!book.recursive_scanning) break;
-  }
-  return { before, after, skipped, text: [...before, ...after].map(entry => entry.content).join('\n\n'), truncated: skipped.length > 0 };
-}
 
 function FieldHint({ field, description }: { field: string; description: string }) {
   const id = useId();
@@ -184,7 +148,7 @@ export default function CharacterCardPage() {
   const book = card.data.character_book;
   const entries = book?.entries ?? [];
   const entry = entries[selectedEntry];
-  const bookSimulation = useMemo(() => simulateCharacterBook(book, bookTestInput), [book, bookTestInput]);
+  const bookSimulation = useMemo(() => book ? simulateWorldInfo([{ kind: 'character', book }], bookTestInput, { chat: splitSimulationMessages(bookTestInput) }) : null, [book, bookTestInput]);
   const activeGreetings = greetings.slice(1).filter(greeting => greeting.active);
   const scopedRegexScripts = (Array.isArray(card.data.extensions.regex_scripts) ? card.data.extensions.regex_scripts : []).filter((item): item is RegexScriptRecord => Boolean(item && typeof item === 'object' && !Array.isArray(item)));
   const openingButtons = activeGreetings.map((greeting, index) => `<button class="open-btn" data-swipe="${index + 1}">${String(index + 1).padStart(2, '0')}. ${greeting.title.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char] ?? char)}</button>`).join('');
@@ -503,6 +467,15 @@ export default function CharacterCardPage() {
   const stringList = (value: string[]) => value.join(', ');
   const parseStringList = (value: string) => value.split(',').map(item => item.trim()).filter(Boolean);
   const numberValue = (value: string, fallback = 0) => { const parsed = Number(value); return value.trim() === '' || !Number.isFinite(parsed) ? fallback : parsed; };
+  const selectiveLogicValue = (value: CharacterBookEntry) => {
+    const candidate = value.extensions?.selectiveLogic ?? value.extensions?.selective_logic;
+    return typeof candidate === 'number' && [0, 1, 2, 3].includes(candidate) ? candidate : 0;
+  };
+  const updateSelectiveLogic = (value: number) => updateEntry(current => ({ ...current, extensions: { ...current.extensions, selectiveLogic: value } }));
+  const entryPositionValue = (value: CharacterBookEntry): CharacterBookEntry['position'] => value.extensions?.position === 1 ? 'after_char' : value.extensions?.position === 0 ? 'before_char' : (value.position ?? 'before_char');
+  const entryCaseSensitiveValue = (value: CharacterBookEntry) => typeof value.extensions?.case_sensitive === 'boolean' ? value.extensions.case_sensitive : (value.case_sensitive ?? false);
+  const updateEntryPosition = (value: CharacterBookEntry['position']) => updateEntry(current => ({ ...current, position: value, extensions: Object.prototype.hasOwnProperty.call(current.extensions, 'position') ? { ...current.extensions, position: value === 'after_char' ? 1 : 0 } : current.extensions }));
+  const updateEntryCaseSensitive = (value: boolean) => updateEntry(current => ({ ...current, case_sensitive: value, extensions: Object.prototype.hasOwnProperty.call(current.extensions, 'case_sensitive') ? { ...current.extensions, case_sensitive: value } : current.extensions }));
   const createCharacter = () => {
     const next = draftFromCard(normalizeCharacterCard({ spec: 'chara_card_v2', spec_version: '2.0', data: { name: '未命名角色', description: '', personality: '', scenario: '', first_mes: '', mes_example: '', creator_notes: '', system_prompt: '', post_history_instructions: '', alternate_greetings: [], tags: [], creator: '', character_version: '1.0', extensions: {} } }));
     setWorkspace(currentWorkspace => ({ activeId: next.id, characters: [...currentWorkspace.characters, next] }));
@@ -863,9 +836,9 @@ export default function CharacterCardPage() {
           {book && <div className="card-fields book-fields">
             <label className="field-wide">角色书名称 <span className="field-key">name</span><input value={book.name ?? ''} onChange={event => updateBook(current => ({ ...current, name: event.target.value }))}/></label>
             <label className="field-wide">描述 <span className="field-key">description</span><textarea value={book.description ?? ''} onChange={event => updateBook(current => ({ ...current, description: event.target.value }))}/></label>
-            <label>扫描深度 <span className="field-key">scan_depth</span><input type="number" min="0" value={book.scan_depth ?? ''} onChange={event => updateBook(current => ({ ...current, scan_depth: numberValue(event.target.value) }))}/></label>
-            <label>Token 预算 <span className="field-key">token_budget</span><input type="number" min="0" value={book.token_budget ?? ''} onChange={event => updateBook(current => ({ ...current, token_budget: numberValue(event.target.value) }))}/></label>
-            <label className="field-toggle"><input type="checkbox" checked={book.recursive_scanning ?? false} onChange={event => updateBook(current => ({ ...current, recursive_scanning: event.target.checked }))}/><span className="field-toggle-copy">递归扫描</span><span className="field-key">recursive_scanning</span></label>
+            <label>扫描深度 <span className="field-key">scan_depth</span><input type="number" min="0" value={book.scan_depth ?? ''} onChange={event => updateBook(current => ({ ...current, scan_depth: numberValue(event.target.value) }))}/><small>卡内嵌旧字段；当前 SillyTavern 导入后以全局 World Info 扫描深度为准。</small></label>
+            <label>Token 预算 <span className="field-key">token_budget</span><input type="number" min="0" value={book.token_budget ?? ''} onChange={event => updateBook(current => ({ ...current, token_budget: numberValue(event.target.value) }))}/><small>编辑预览使用近似预算；当前 SillyTavern 使用全局预算和模型 tokenizer。</small></label>
+            <label className="field-toggle"><input type="checkbox" checked={book.recursive_scanning ?? false} onChange={event => updateBook(current => ({ ...current, recursive_scanning: event.target.checked }))}/><span className="field-toggle-copy">递归扫描</span><span className="field-key">recursive_scanning</span><small>卡内嵌旧字段；当前运行时由全局 Recursive Scan 控制。</small></label>
             <label className="field-wide">角色书扩展 <span className="field-key">extensions</span><textarea className="json-field" spellCheck={false} value={bookExtensionsText} onChange={event => setBookExtensions(event.target.value)} onBlur={saveBookExtensions}/></label>
             {extensionError && <p className="extension-error field-wide" role="status">{extensionError}</p>}
           </div>}
@@ -874,9 +847,9 @@ export default function CharacterCardPage() {
             <label className="field-wide"><span className="field-caption">条目内容 <span className="field-key">content</span></span><textarea className="book-content-textarea" aria-label="当前条目正文" placeholder="输入该条目要注入提示词的正文内容" value={entry.content} onChange={event => updateEntry(current => ({ ...current, content: event.target.value }))}/></label>
           </section>}
           {book && <section className="book-simulation-panel" aria-labelledby="book-simulation-title">
-            <div className="book-content-heading"><div className="field-group-title"><strong id="book-simulation-title">角色书命中模拟</strong><span>按当前输入模拟关键词、次关键词、优先级、插入位置、递归扫描和 Token 预算。</span></div><span className="field-key">仅用于预览</span></div>
-            <textarea className="book-simulation-input" aria-label="角色书测试输入" value={bookTestInput} onChange={event => setBookTestInput(event.target.value)} placeholder="输入一段聊天或提示词上下文，例如：在旧车站等待澄音。"/>
-            <div className="book-simulation-result"><div className="book-simulation-matches"><span>命中 {bookSimulation.before.length + bookSimulation.after.length} 条</span>{bookSimulation.skipped.length > 0 && <span className="book-simulation-warning">预算截断 {bookSimulation.skipped.length} 条</span>}</div><div className="book-simulation-entry-list">{[...bookSimulation.before, ...bookSimulation.after].map(item => <span key={String(item.id)}>{item.name || item.comment || `条目 ${item.id ?? ''}`}</span>)}{!bookSimulation.before.length && !bookSimulation.after.length && <small>没有条目命中；常驻条目或关键词匹配后会显示在这里。</small>}</div><pre>{bookSimulation.text || '（没有注入内容）'}</pre></div>
+            <div className="book-content-heading"><div className="field-group-title"><strong id="book-simulation-title">角色书命中模拟</strong><span>按 SillyTavern 的关键词、Selective Logic、递归与插入顺序模拟；输入可用“---”分隔多条消息，最后一段视为最新消息。</span></div><span className="field-key">仅用于预览</span></div>
+            <textarea className="book-simulation-input" aria-label="角色书测试输入" value={bookTestInput} onChange={event => setBookTestInput(event.target.value)} placeholder="输入当前消息；多条消息用 --- 分隔，例如：旧消息 --- 在旧车站等待澄音。"/>
+            {bookSimulation && <div className="book-simulation-result"><div className="book-simulation-matches"><span>命中 {bookSimulation.before.length + bookSimulation.after.length + bookSimulation.advanced.length} 条</span>{bookSimulation.skipped.length > 0 && <span className="book-simulation-warning">预算截断 {bookSimulation.skipped.length} 条</span>}</div><div className="book-simulation-entry-list">{[...bookSimulation.before, ...bookSimulation.after, ...bookSimulation.advanced.map(item => item.entry)].map((item, index) => <span key={`${String(item.id ?? index)}-${index}`}>{item.name || item.comment || `条目 ${item.id ?? ''}`}</span>)}{!bookSimulation.before.length && !bookSimulation.after.length && !bookSimulation.advanced.length && <small>没有条目命中；常驻条目或关键词匹配后会显示在这里。</small>}</div><pre>{bookSimulation.text || '（没有注入内容）'}</pre><small className="book-simulation-note">{bookSimulation.usedLegacyBookSettings ? '当前预览使用 character_book 中的旧版 scan_depth / token_budget / recursive_scanning 作为编辑估算；导入当前 SillyTavern 后，实际扫描深度、预算和递归开关由 World Info 全局设置控制。' : '预算按近似字符估算；真实 SillyTavern 使用当前模型 tokenizer。'} 多来源顺序：{bookSimulation.sourceOrder.join(' → ') || '无'}。</small></div>}
           </section>}
           {book && <div className="book-entry-strip"><div><strong>条目</strong><small>{entries.length} 条</small></div><button className="icon-button add" onClick={addBookEntry} title="新增条目"><Plus size={16}/></button></div>}
         </>}
@@ -895,13 +868,14 @@ export default function CharacterCardPage() {
           <label className="field-wide">次关键词 <span className="field-key">secondary_keys</span><input value={stringList(entry.secondary_keys ?? [])} onChange={event => updateEntry(current => ({ ...current, secondary_keys: parseStringList(event.target.value) }))}/></label>
           <div className="field-wide book-content-redirect"><BookOpen size={14}/><span>条目正文已移到中间面板，右侧保留名称、关键词、位置和开关等元数据。</span></div>
           <label>插入顺序 <span className="field-key">insertion_order</span><input type="number" value={entry.insertion_order} onChange={event => updateEntry(current => ({ ...current, insertion_order: numberValue(event.target.value) }))}/></label>
-          <label>优先级 <span className="field-key">priority</span><input type="number" value={entry.priority ?? 0} onChange={event => updateEntry(current => ({ ...current, priority: numberValue(event.target.value) }))}/></label>
+          <label>兼容优先级 <span className="field-key">priority</span><input type="number" value={entry.priority ?? 0} onChange={event => updateEntry(current => ({ ...current, priority: numberValue(event.target.value) }))}/><small>角色卡旧字段；当前 SillyTavern 转换器不把它用于 World Info 排序或预算。</small></label>
           <label>条目 ID <span className="field-key">id</span><input type="number" value={entry.id ?? ''} onChange={event => updateEntry(current => ({ ...current, id: numberValue(event.target.value) }))}/></label>
-          <label>插入位置 <span className="field-key">position</span><select value={entry.position ?? 'before_char'} onChange={event => updateEntry(current => ({ ...current, position: event.target.value as CharacterBookEntry['position'] }))}><option value="before_char">角色定义前</option><option value="after_char">角色定义后</option></select></label>
+          <label>插入位置 <span className="field-key">position</span><select value={entryPositionValue(entry)} onChange={event => updateEntryPosition(event.target.value as CharacterBookEntry['position'])}><option value="before_char">角色定义前</option><option value="after_char">角色定义后</option></select><small>若存在 extensions.position，SillyTavern 会优先读取扩展值；编辑时会同步它。</small></label>
           <label className="field-toggle"><input type="checkbox" checked={entry.enabled} onChange={event => updateEntry(current => ({ ...current, enabled: event.target.checked }))}/><span className="field-toggle-copy">启用</span><span className="field-key">enabled</span></label>
           <label className="field-toggle"><input type="checkbox" checked={entry.constant ?? false} onChange={event => updateEntry(current => ({ ...current, constant: event.target.checked }))}/><span className="field-toggle-copy">常驻条目</span><span className="field-key">constant</span></label>
           <label className="field-toggle"><input type="checkbox" checked={entry.selective ?? false} onChange={event => updateEntry(current => ({ ...current, selective: event.target.checked }))}/><span className="field-toggle-copy">次关键词筛选</span><span className="field-key">selective</span></label>
-          <label className="field-toggle"><input type="checkbox" checked={entry.case_sensitive ?? false} onChange={event => updateEntry(current => ({ ...current, case_sensitive: event.target.checked }))}/><span className="field-toggle-copy">区分大小写</span><span className="field-key">case_sensitive</span></label>
+          <label>Selective Logic <span className="field-key">extensions.selectiveLogic</span><select value={selectiveLogicValue(entry)} onChange={event => updateSelectiveLogic(Number(event.target.value))}><option value={0}>AND ANY · 任一次关键词</option><option value={3}>AND ALL · 全部次关键词</option><option value={2}>NOT ANY · 不得命中任一</option><option value={1}>NOT ALL · 不必全部命中</option></select><small>仅在 selective 开启且存在 secondary_keys 时生效；缺省为 AND ANY。</small></label>
+          <label className="field-toggle"><input type="checkbox" checked={entryCaseSensitiveValue(entry)} onChange={event => updateEntryCaseSensitive(event.target.checked)}/><span className="field-toggle-copy">区分大小写</span><span className="field-key">case_sensitive</span></label>
           <label className="field-wide">条目扩展 <span className="field-key">extensions</span><textarea className="json-field" spellCheck={false} value={entryExtensionsText} onChange={event => setEntryExtensions(event.target.value)} onBlur={saveEntryExtensions}/></label>
           {extensionError && <p className="extension-error field-wide" role="status">{extensionError}</p>}
           <button className="button subtle danger-action field-wide" onClick={removeBookEntry}>删除此条目</button>
