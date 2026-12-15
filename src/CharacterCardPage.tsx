@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type TouchEvent } from 'react';
-import { ArrowDown, ArrowLeft, ArrowUp, BookOpen, Check, ChevronRight, FileDown, FileUp, FileText, Info, Link2, Maximize2, Minimize2, Monitor, Plus, Settings2, Smartphone, Sparkles, Trash2, WandSparkles, X } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowLeft, ArrowUp, BookOpen, Check, ChevronRight, FileDown, FileUp, FileText, Info, Link2, Maximize2, Minimize2, Monitor, Plus, Settings2, Smartphone, Sparkles, Trash2, WandSparkles, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { cardForExport, draftFromCard, normalizeCharacterCard, restoreWorkspace, starterWorkspace, type CharacterBook, type CharacterBookEntry, type CharacterDraft, type CharacterWorkspace, type GreetingEditorData, type JsonValue } from './character-card';
 
@@ -14,6 +14,14 @@ type RegexRuntimeOptions = {
   substituteRegex: 0 | 1 | 2;
   minDepth: number | null;
   maxDepth: number | null;
+};
+type ConfirmationRequest = {
+  title: string;
+  message: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  danger?: boolean;
+  resolve: (confirmed: boolean) => void;
 };
 const VALID_REGEX_PLACEMENTS = [1, 2, 3, 5, 6];
 const DEFAULT_REGEX_OPTIONS: Record<RegexTarget, RegexRuntimeOptions> = {
@@ -63,8 +71,8 @@ function FieldHint({ field, description }: { field: string; description: string 
     };
   }, [visible, updatePosition]);
   return <>
-    <button ref={buttonRef} type="button" className="field-hint-trigger" aria-label={`${field} 字段说明`} aria-describedby={id} onPointerEnter={show} onPointerLeave={hideSoon} onFocus={show} onBlur={() => setVisible(false)} onKeyDown={event => { if (event.key === 'Escape') setVisible(false); }}>
-      <span>{field}</span><Info size={13}/>
+    <button ref={buttonRef} type="button" className="field-hint-trigger" aria-label={`${field} 字段说明`} title={`${field}：查看说明`} aria-describedby={id} onPointerEnter={show} onPointerLeave={hideSoon} onFocus={show} onBlur={() => setVisible(false)} onKeyDown={event => { if (event.key === 'Escape') setVisible(false); }}>
+      <span className="sr-only">{field}</span><Info size={13}/>
     </button>
     {typeof document !== 'undefined' && createPortal(<span id={id} role="tooltip" className={`field-hint-tooltip ${visible ? 'visible' : ''}`} style={{ top: position.top, left: position.left, transform: position.above ? 'translateY(-100%)' : undefined }} onPointerEnter={show} onPointerLeave={hideSoon}>{description}</span>, document.body)}
   </>;
@@ -104,6 +112,7 @@ export default function CharacterCardPage() {
   const [regexEditingIds, setRegexEditingIds] = useState<{ opening: string | number | null; status: string | number | null }>({ opening: null, status: null });
   const [pngBaseName, setPngBaseName] = useState('');
   const [notice, setNotice] = useState('');
+  const [confirmation, setConfirmation] = useState<ConfirmationRequest | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const pngRef = useRef<HTMLInputElement>(null);
   const regexFileRef = useRef<HTMLInputElement>(null);
@@ -234,6 +243,18 @@ export default function CharacterCardPage() {
     setNotice(message);
     window.setTimeout(() => setNotice(''), 2200);
   };
+  const askConfirmation = (request: Omit<ConfirmationRequest, 'resolve'>) => new Promise<boolean>(resolve => setConfirmation({ ...request, resolve }));
+  const settleConfirmation = (confirmed: boolean) => {
+    const request = confirmation;
+    setConfirmation(null);
+    request?.resolve(confirmed);
+  };
+  useEffect(() => {
+    if (!confirmation) return;
+    const handleKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') settleConfirmation(false); };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [confirmation]);
 
   const addGreeting = () => {
     const next = greetings.length;
@@ -268,10 +289,14 @@ export default function CharacterCardPage() {
   };
   const deleteGreeting = () => {
     if (current.id === 'intro') { notify('介绍页固定作为首条消息，不能删除'); return; }
-    if (!window.confirm(`确定删除「${current.title || '未命名开场白'}」吗？`)) return;
-    const index = greetings.findIndex(item => item.id === current.id);
-    updateDraft(draft => ({ ...draft, greetings: draft.greetings.filter(item => item.id !== current.id) }));
-    setSelected(greetings[Math.max(0, index - 1)]?.id ?? 'intro');
+    const greetingId = current.id;
+    const greetingTitle = current.title || '未命名开场白';
+    const index = greetings.findIndex(item => item.id === greetingId);
+    void askConfirmation({ title: '删除开场白', message: `确定删除「${greetingTitle}」吗？此操作无法撤销。`, confirmLabel: '删除开场白', danger: true }).then(confirmed => {
+      if (!confirmed) return;
+      updateDraft(draft => ({ ...draft, greetings: draft.greetings.filter(item => item.id !== greetingId) }));
+      setSelected(greetings[Math.max(0, index - 1)]?.id ?? 'intro');
+    });
   };
   const moveGreeting = (direction: -1 | 1) => {
     const index = greetings.findIndex(item => item.id === current.id);
@@ -334,9 +359,14 @@ export default function CharacterCardPage() {
     setSelectedEntry(nextIndex); setExtensionError('');
   };
   const removeBookEntry = () => {
-    if (!entry || !window.confirm(`确定删除条目「${entry.name || entry.comment || `条目 ${selectedEntry + 1}`}」吗？`)) return;
-    updateBook(current => ({ ...current, entries: current.entries.filter((_, index) => index !== selectedEntry) }));
-    setSelectedEntry(Math.max(0, selectedEntry - 1));
+    if (!entry) return;
+    const entryTitle = entry.name || entry.comment || `条目 ${selectedEntry + 1}`;
+    const entryIndex = selectedEntry;
+    void askConfirmation({ title: '删除角色书条目', message: `确定删除条目「${entryTitle}」吗？此操作无法撤销。`, confirmLabel: '删除条目', danger: true }).then(confirmed => {
+      if (!confirmed) return;
+      updateBook(current => ({ ...current, entries: current.entries.filter((_, index) => index !== entryIndex) }));
+      setSelectedEntry(Math.max(0, entryIndex - 1));
+    });
   };
   const stringList = (value: string[]) => value.join(', ');
   const parseStringList = (value: string) => value.split(',').map(item => item.trim()).filter(Boolean);
@@ -358,10 +388,14 @@ export default function CharacterCardPage() {
   };
   const deleteCharacter = () => {
     if (workspace.characters.length <= 1) { notify('至少保留一个角色草稿'); return; }
-    if (!window.confirm(`确定删除「${card.data.name}」吗？`)) return;
-    const remaining = workspace.characters.filter(character => character.id !== activeDraft.id);
-    setWorkspace({ activeId: remaining[0].id, characters: remaining });
-    setSelected('intro');
+    const draftId = activeDraft.id;
+    const characterName = card.data.name || '未命名角色';
+    void askConfirmation({ title: '删除当前角色', message: `确定删除「${characterName}」吗？角色卡、开场白、角色书和扩展数据都会从本地草稿库移除。`, confirmLabel: '删除角色', danger: true }).then(confirmed => {
+      if (!confirmed) return;
+      const remaining = workspace.characters.filter(character => character.id !== draftId);
+      setWorkspace({ activeId: remaining[0].id, characters: remaining });
+      setSelected('intro');
+    });
   };
   const download = (filename: string, content: string, type = 'application/json') => {
     const url = URL.createObjectURL(new Blob([content], { type }));
@@ -426,43 +460,58 @@ export default function CharacterCardPage() {
   const buildCard = () => cardForExport(activeDraft);
   const buildSwipeHelperScript = () => `(function () {
   const hostWin = (() => { try { return window.top || window; } catch { try { return window.parent || window; } catch { return window; } } })();
-  const hostDoc = (() => { try { return hostWin.document || document; } catch { return document; } })();
-  const getContext = () => window.SillyTavern?.getContext?.() || hostWin.SillyTavern?.getContext?.();
-  function bindSwipeListener() {
-    let alreadyBound = false;
-    try { alreadyBound = Boolean(hostWin._atelierSwipeListenerBound); } catch { /* cross-origin WindowProxy */ }
-    if (alreadyBound || !hostDoc.body) return;
-    try { hostWin._atelierSwipeListenerBound = true; } catch { /* listener still works in this document */ }
-    console.log('[开场白跳转] 监听器已绑定至宿主 Document');
-    hostDoc.body.addEventListener('click', async function (event) {
-      const target = event.target;
-      if (!target || typeof target.closest !== 'function') return;
-      const button = target.closest('[data-swipe]');
-      if (!button) return;
-      const index = Number(button.getAttribute('data-swipe'));
-      if (!Number.isInteger(index) || index < 1) return;
-      console.log('[开场白跳转] 捕获到点击，跳转到 swipe ' + index);
-      event.preventDefault();
-      event.stopPropagation();
-      const context = getContext();
-      const chat = context?.chat?.[0];
-      if (!context || !chat?.swipes || chat.swipes.length <= index) {
-        hostWin.toastr?.warning('对应开场白 swipe 不存在，请确认首条消息已包含该开场白。', '跳转失败');
-        return;
-      }
-      try {
-        chat.swipe_id = index;
-        chat.mes = chat.swipes[index];
-        await context.saveChat();
-        await context.reloadCurrentChat();
-      } catch (error) {
-        console.error('[开场白跳转] 切换失败', error);
-        hostWin.toastr?.error('保存或重新加载聊天失败。', '跳转失败');
-      }
-    }, true);
-  }
-  if (hostDoc.body) bindSwipeListener();
-  else hostDoc.addEventListener('DOMContentLoaded', bindSwipeListener, { once: true });
+  const currentWin = window;
+  const getContextFrom = (win) => { try { return win?.SillyTavern?.getContext?.() || null; } catch { return null; } };
+  const getContext = () => getContextFrom(hostWin) || getContextFrom(currentWin);
+  const notify = (kind, message, title) => {
+    try {
+      const toastr = hostWin.toastr;
+      if (typeof toastr?.[kind] === 'function') { toastr[kind](message, title); return; }
+    } catch { /* cross-origin WindowProxy or missing toastr */ }
+    console[kind === 'error' ? 'error' : 'warn']('[开场白跳转] ' + message);
+  };
+  const handleSwipeClick = async function (event) {
+    const target = event.target;
+    if (!target || typeof target.closest !== 'function') return;
+    const button = target.closest('[data-swipe]');
+    if (!button) return;
+    const index = Number(button.getAttribute('data-swipe'));
+    if (!Number.isInteger(index) || index < 1) return;
+    console.log('[开场白跳转] 捕获到点击，跳转到 swipe ' + index);
+    event.preventDefault();
+    event.stopPropagation();
+    const context = getContext();
+    const chat = context?.chat?.[0];
+    if (!context || !chat || !Array.isArray(chat.swipes) || chat.swipes.length <= index) {
+      notify('warning', '对应开场白 swipe 不存在，请确认首条消息已包含该开场白。', '跳转失败');
+      return;
+    }
+    if (typeof context.saveChat !== 'function' || typeof context.reloadCurrentChat !== 'function') {
+      notify('error', '当前酒馆助手没有提供 saveChat 或 reloadCurrentChat，未执行跳转。', '跳转失败');
+      return;
+    }
+    try {
+      chat.swipe_id = index;
+      chat.mes = chat.swipes[index];
+      await context.saveChat();
+      await context.reloadCurrentChat();
+      console.log('[开场白跳转] 已保存并重新加载 swipe ' + index);
+    } catch (error) {
+      console.error('[开场白跳转] 切换失败', error);
+      notify('error', '保存或重新加载聊天失败。', '跳转失败');
+    }
+  };
+  const bindToDocument = (doc) => {
+    if (!doc || typeof doc.addEventListener !== 'function') return;
+    let previousListener = null;
+    try { previousListener = doc.__atelierSwipeListenerHandler; } catch { /* inaccessible document */ }
+    if (typeof previousListener === 'function') doc.removeEventListener('click', previousListener, true);
+    try { doc.__atelierSwipeListenerHandler = handleSwipeClick; } catch { /* listener can still be bound */ }
+    doc.addEventListener('click', handleSwipeClick, true);
+    console.log('[开场白跳转] 监听器已绑定至 Document');
+  };
+  bindToDocument(currentWin.document);
+  try { bindToDocument(hostWin.document); } catch { /* cross-origin WindowProxy */ }
 })();
 `;
   const buildTavernHelperScript = (content: string) => ({
@@ -512,19 +561,21 @@ export default function CharacterCardPage() {
   };
   const removeScopedRegex = (script: RegexScriptRecord) => {
     const name = String(script.scriptName ?? '未命名规则');
-    if (!window.confirm(`确定移除角色专属正则「${name}」吗？`)) return;
-    updateDraft(draft => ({ ...draft, card: { ...draft.card, data: { ...draft.card.data, extensions: { ...draft.card.data.extensions, regex_scripts: scopedRegexScripts.filter(item => item !== script && item.id !== script.id && item.scriptName !== script.scriptName) } } } }));
-    notify('已移除角色专属正则');
+    void askConfirmation({ title: '移除角色专属正则', message: `确定移除角色专属正则「${name}」吗？`, confirmLabel: '移除规则', danger: true }).then(confirmed => {
+      if (!confirmed) return;
+      updateDraft(draft => ({ ...draft, card: { ...draft.card, data: { ...draft.card.data, extensions: { ...draft.card.data.extensions, regex_scripts: scopedRegexScripts.filter(item => item !== script && item.id !== script.id && item.scriptName !== script.scriptName) } } } }));
+      notify('已移除角色专属正则');
+    });
   };
   const exportFiles = async () => {
     if (regexTarget !== 'opening') { setRegexTarget('opening'); setRegexWorkbenchOpen(true); notify('联动包导出使用介绍页规则；请先检查介绍页开场按钮规则'); return; }
     if (!activeGreetings.length) { notify('请先添加至少一条已启用的额外开场白，再导出跳转包'); return; }
-    if (greetings.slice(1).some(greeting => !greeting.active) && !window.confirm('部分额外开场白已停用。停用项不会写入 alternate_greetings，也不会生成 data-swipe。仍要继续导出吗？')) return;
+    if (greetings.slice(1).some(greeting => !greeting.active) && !await askConfirmation({ title: '确认导出停用项', message: '部分额外开场白已停用。停用项不会写入 alternate_greetings，也不会生成 data-swipe。仍要继续导出吗？', confirmLabel: '继续导出' })) return;
     if (regexPreview.error) { notify(`无法导出：${regexPreview.error}`); setRegexWorkbenchOpen(true); return; }
     if (!regexPreview.matchCount) { notify('介绍页没有匹配 Find Regex；请检查正则规则'); setRegexWorkbenchOpen(true); return; }
     if (!regexPreview.sequential) { notify('data-swipe 缺失或编号不连续；请在正则工作台检查 Replace With'); setRegexWorkbenchOpen(true); return; }
     if (!regexPlacement.length) { notify('至少选择一个正则作用范围'); setRegexWorkbenchOpen(true); return; }
-    if (regexPreview.filtered && !window.confirm('预览过滤掉了脚本、危险元素或内联事件。导出文件仍保留原始 HTML，是否继续？')) return;
+    if (regexPreview.filtered && !await askConfirmation({ title: '确认导出原始 HTML', message: '预览过滤掉了脚本、危险元素或内联事件，但导出文件仍会保留原始 HTML。确定继续导出吗？', confirmLabel: '继续导出' })) return;
     const slug = card.data.name.replace(/[^\w\u4e00-\u9fff-]+/g, '-') || 'character-card';
     const script = buildSwipeHelperScript();
     const regex = buildRegexPayload('opening');
@@ -693,6 +744,7 @@ export default function CharacterCardPage() {
       </section>
     </div>}
     {regexTestExpanded && <div className="card-modal-backdrop regex-test-modal-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setRegexTestExpanded(false); }}><section className="card-modal regex-test-modal" role="dialog" aria-modal="true" aria-labelledby="regex-test-modal-title"><header><div><span className="eyebrow">REGEX TEST INPUT</span><h2 id="regex-test-modal-title">放大编辑测试输入</h2></div><button className="icon-button" aria-label="关闭测试输入放大编辑" onClick={() => setRegexTestExpanded(false)}><X size={17}/></button></header><p className="modal-description">{regexTarget === 'opening' ? '这里编辑的内容会同步写回角色卡的 first_mes。' : '这里编辑普通状态栏样例，不会写入角色卡正文。'}</p><textarea className="regex-test-expanded-input" autoFocus value={activeRegexInput} onChange={event => updateRegexTestInput(event.target.value)}/><footer><span>正则结果会在工作台实时更新。</span><button className="button primary" onClick={() => setRegexTestExpanded(false)}>完成</button></footer></section></div>}
+    {confirmation && <div className="card-modal-backdrop confirm-modal-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) settleConfirmation(false); }}><section className={`card-modal confirm-modal ${confirmation.danger ? 'danger' : ''}`} role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title" aria-describedby="confirm-modal-message"><header><div className="confirm-modal-heading"><span className="confirm-modal-icon"><AlertTriangle size={18}/></span><div><span className="eyebrow">CONFIRM ACTION</span><h2 id="confirm-modal-title">{confirmation.title}</h2></div></div><button className="icon-button" aria-label="取消" onClick={() => settleConfirmation(false)}><X size={17}/></button></header><p id="confirm-modal-message">{confirmation.message}</p><footer><span>请确认后继续。</span><div className="confirm-modal-actions"><button className="button subtle" onClick={() => settleConfirmation(false)}>{confirmation.cancelLabel ?? '取消'}</button><button className={`button ${confirmation.danger ? 'danger-button' : 'primary'}`} onClick={() => settleConfirmation(true)}>{confirmation.confirmLabel ?? '确定'}</button></div></footer></section></div>}
     {notice && <div className="toast"><Check size={15}/>{notice}</div>}
   </div>;
 }

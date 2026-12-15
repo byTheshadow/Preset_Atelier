@@ -397,3 +397,33 @@ select option{background:#f9fcfa;color:#273e38}
 .regex-workbench-modal .scoped-regex-item-delete:hover{background:var(--danger-soft);color:var(--danger)}
 @media(max-width:1160px){.regex-runtime-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:680px){.regex-runtime-grid{grid-template-columns:1fr}.regex-runtime-fieldset{max-height:220px;overflow:auto}.regex-preview-note{font-size:8px}.regex-workbench-modal .scoped-regex-panel-top{max-height:145px;overflow:auto}}
+
+/* Keep explanations attached to the original label instead of repeating the label in a pill. */
+.sr-only{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important}
+.field-hint-trigger{width:21px;height:21px;flex:0 0 21px;justify-content:center;padding:0;border-radius:50%;font-size:0;line-height:1}
+.field-hint-trigger svg{width:13px;height:13px}
+.workbench-field-heading .field-hint-trigger,.workbench-label-with-hint .field-hint-trigger,.regex-scope-fieldset legend .field-hint-trigger{padding:0;font-size:0}
+
+/* The workbench is a tall editor: keep the whole surface reachable on narrow and short screens. */
+.regex-workbench-modal{overflow-y:auto!important;overflow-x:hidden;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:var(--accent) color-mix(in srgb,var(--soft) 70%,transparent)}
+.regex-workbench-modal::-webkit-scrollbar{width:9px}
+.regex-workbench-modal::-webkit-scrollbar-track{background:color-mix(in srgb,var(--soft) 70%,transparent);border-radius:99px}
+.regex-workbench-modal::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--accent) 62%,var(--glass-strong));border:2px solid transparent;background-clip:padding-box;border-radius:99px}
+.regex-workbench-modal .regex-workbench-preview{overflow:visible}
+
+/* Application-owned confirmations replace browser confirm dialogs. */
+.confirm-modal-backdrop{z-index:140;background:color-mix(in srgb,var(--ink) 32%,transparent);backdrop-filter:blur(11px)}
+.confirm-modal{width:min(570px,calc(100vw - 32px));max-height:min(560px,88vh);padding:24px 26px 18px;background:color-mix(in srgb,var(--glass-strong) 94%,var(--bg));border-color:var(--line);box-shadow:0 30px 90px -32px color-mix(in srgb,var(--ink) 42%,transparent)}
+.confirm-modal>header{padding-bottom:16px;border-bottom-color:var(--line)}
+.confirm-modal-heading{display:flex;align-items:center;gap:11px}
+.confirm-modal-icon{display:grid;place-items:center;width:38px;height:38px;border:1px solid color-mix(in srgb,var(--accent) 28%,var(--line));border-radius:13px;background:var(--soft);color:var(--accent)}
+.confirm-modal.danger .confirm-modal-icon{border-color:color-mix(in srgb,var(--danger) 38%,var(--line));background:var(--danger-soft);color:var(--danger)}
+.confirm-modal h2{margin:5px 0 0;font-size:21px;font-weight:400}
+.confirm-modal>p{margin:20px 2px 24px;color:var(--ink);font-size:13px;line-height:1.8;white-space:pre-wrap}
+.confirm-modal>footer{align-items:center;padding-top:15px;border-top-color:var(--line)}
+.confirm-modal>footer>span{color:var(--muted);font-size:10px}
+.confirm-modal-actions{display:flex;align-items:center;gap:8px}
+.confirm-modal-actions .button{min-height:40px}
+.confirm-modal .danger-button{background:var(--danger);border-color:transparent;color:var(--glass-strong);box-shadow:0 13px 27px -15px var(--danger)}
+.confirm-modal .danger-button:hover{filter:saturate(1.08);transform:translateY(-2px)}
+@media(max-width:560px){.confirm-modal{width:calc(100vw - 20px);padding:19px 17px 14px}.confirm-modal>footer{align-items:flex-start;flex-direction:column;gap:12px}.confirm-modal-actions{width:100%}.confirm-modal-actions .button{flex:1;justify-content:center}}
