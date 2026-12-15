@@ -215,15 +215,17 @@ function parseRegexScript(value: string) {
 function applyRegexScript(input: string, findRegex: string, replaceString: string, trimString: string, macroMode: 'none' | 'raw' | 'escaped', previewContext: PreviewContext) {
   const macroExpanded = macroMode === 'none' ? findRegex : expandMacros(findRegex, previewContext);
   const pattern = parseRegexScript(macroMode === 'escaped' ? escapeRegExp(macroExpanded) : macroExpanded);
-  const trims = trimString.split('\n').map(item => item.trim()).filter(Boolean);
-  const captureCount = Math.max(0, pattern.source.match(/\((?!\?)/g)?.length ?? 0);
+  const trims = trimString.split(/\r?\n/).filter(item => item.length > 0);
   let matchCount = 0;
   const output = expandMacros(input, previewContext).replace(pattern, (...args: unknown[]) => {
     const matched = String(args[0] ?? '');
-    const captures = args.slice(1, captureCount + 1).map(value => String(value ?? ''));
-    const trimmedMatch = trims.reduce((value, trim) => value.replaceAll(trim, ''), matched);
+    const offsetIndex = args.findIndex((value, index) => index > 0 && typeof value === 'number');
+    const captures = args.slice(1, offsetIndex < 0 ? undefined : offsetIndex).map(value => String(value ?? ''));
+    const namedGroups = args.length && args[args.length - 1] && typeof args[args.length - 1] === 'object' ? args[args.length - 1] as Record<string, unknown> : {};
+    const trimValue = (value: unknown) => trims.reduce((result, trim) => result.replaceAll(trim, ''), String(value ?? ''));
     matchCount += 1;
-    return replaceString.replace(/\{\{match\}\}/g, trimmedMatch).replace(/\$\$/g, '$').replace(/\$&/g, trimmedMatch).replace(/\$(\d{1,2})/g, (_, index: string) => captures[Number(index) - 1] ?? '');
+    const replacementWithMatch = replaceString.replace(/\{\{match\}\}/gi, '$0').replace(/\$&/g, '$0').replace(/\$\$/g, '$');
+    return replacementWithMatch.replace(/\$(\d+)|\$<([^>]+)>/g, (_, number: string, name: string) => number ? trimValue(number === '0' ? matched : captures[Number(number) - 1]) : trimValue(namedGroups[name]));
   });
   return { output, matchCount, pattern: pattern.toString() };
 }

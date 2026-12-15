@@ -430,3 +430,21 @@ select option{background:#f9fcfa;color:#273e38}
 .confirm-modal .danger-button:hover{filter:saturate(1.08);transform:translateY(-2px)}
 @media(max-width:680px){.regex-workbench-modal .regex-workbench-preview{height:clamp(460px,62vh,680px);min-height:460px;overflow:hidden}}
 @media(max-width:560px){.confirm-modal{width:calc(100vw - 20px);padding:19px 17px 14px}.confirm-modal>footer{align-items:flex-start;flex-direction:column;gap:12px}.confirm-modal-actions{width:100%}.confirm-modal-actions .button{flex:1;justify-content:center}}
+
+/* Regex workbench theme bridge: keep the preview surfaces inside the active
+   diffuse-glow palette instead of falling back to white/cyan chrome. */
+.regex-workbench-modal{background:color-mix(in srgb,var(--glass-strong) 92%,var(--accent) 8%);border-color:color-mix(in srgb,var(--line) 72%,var(--accent) 28%)}
+.regex-workbench-modal .regex-target-switch,.regex-workbench-modal .regex-device-switch{background:color-mix(in srgb,var(--soft) 72%,var(--bg) 28%);border-color:color-mix(in srgb,var(--line) 70%,var(--accent) 30%)}
+.regex-workbench-modal .regex-target-switch button,.regex-workbench-modal .regex-device-switch button{color:var(--muted)}
+.regex-workbench-modal .regex-target-switch button.active,.regex-workbench-modal .regex-device-switch button.active{background:var(--glass-strong);color:var(--accent);box-shadow:0 5px 14px -12px var(--accent)}
+.regex-workbench-modal .regex-workbench-preview-stage{background:color-mix(in srgb,var(--bg) 78%,var(--accent) 22%);border-color:color-mix(in srgb,var(--line) 72%,var(--accent) 28%)}
+.regex-workbench-modal .regex-render-pane.mobile .regex-workbench-preview-stage{background:color-mix(in srgb,var(--bg) 76%,var(--accent) 24%)}
+.regex-workbench-modal .regex-render-pane.mobile .regex-workbench-html{background:var(--glass-strong);color:var(--ink);border-color:var(--line);box-shadow:0 12px 28px -18px var(--accent)}
+.regex-workbench-modal .regex-workbench-html button{background:var(--soft);color:var(--accent);border-color:color-mix(in srgb,var(--line) 65%,var(--accent) 35%)}
+.regex-workbench-modal .regex-workbench-html button:hover{background:color-mix(in srgb,var(--soft) 62%,var(--accent) 38%);color:var(--ink)}
+.regex-workbench-modal .regex-workbench-status.error{border-color:color-mix(in srgb,#bd5a76 55%,var(--line));color:#a53c58}
+.regex-workbench-footnote{display:flex;align-items:flex-start;gap:8px;margin:10px 0 2px;padding:9px 11px;border:1px solid color-mix(in srgb,var(--line) 70%,var(--accent) 30%);border-radius:11px;background:color-mix(in srgb,var(--soft) 82%,var(--glass) 18%);color:var(--muted);font-size:10px;line-height:1.6}
+.regex-workbench-footnote svg{flex:none;margin-top:2px;color:var(--accent)}
+.regex-scope-fieldset label{min-width:0}
+.regex-scope-fieldset label .field-hint-trigger{width:22px;height:22px}
+.regex-workbench-modal>footer{border-top-color:color-mix(in srgb,var(--line) 72%,var(--accent) 28%)}

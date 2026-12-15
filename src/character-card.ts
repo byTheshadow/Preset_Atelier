@@ -45,15 +45,25 @@ export type TavernCardData = {
   creator: string;
   character_version: string;
   extensions: Record<string, JsonValue>;
+  assets?: Array<{ type: string; uri: string; name: string; ext: string; [key: string]: unknown }>;
+  nickname?: string;
+  creator_notes_multilingual?: Record<string, string>;
+  source?: string[];
+  group_only_greetings?: string[];
+  creation_date?: number;
+  modification_date?: number;
   [key: string]: unknown;
 };
 
-export type TavernCardV2 = {
-  spec: 'chara_card_v2';
-  spec_version: '2.0';
+export type TavernCard = {
+  spec: 'chara_card_v2' | 'chara_card_v3';
+  spec_version: string;
   data: TavernCardData;
   [key: string]: unknown;
 };
+
+/** Kept as an alias for callers that still use the pre-V3 model name. */
+export type TavernCardV2 = TavernCard;
 
 export type GreetingEditorData = {
   id: string;
@@ -65,7 +75,7 @@ export type GreetingEditorData = {
 
 export type CharacterDraft = {
   id: string;
-  card: TavernCardV2;
+  card: TavernCard;
   greetings: GreetingEditorData[];
 };
 
@@ -77,6 +87,12 @@ export type CharacterWorkspace = {
 const asString = (value: unknown, fallback = '') => typeof value === 'string' ? value : fallback;
 const asStringArray = (value: unknown) => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
 const asRecord = (value: unknown): Record<string, JsonValue> => value && typeof value === 'object' && !Array.isArray(value) ? structuredClone(value as Record<string, JsonValue>) : {};
+
+function isV3CharacterCard(input: Record<string, unknown>) {
+  const spec = typeof input.spec === 'string' ? input.spec.toLowerCase() : '';
+  const specVersion = typeof input.spec_version === 'string' ? input.spec_version : '';
+  return spec === 'chara_card_v3' || /^3(?:\.|$)/.test(specVersion);
+}
 
 function normalizeCharacterBookEntry(value: unknown, index: number): CharacterBookEntry {
   const raw = value && typeof value === 'object' && !Array.isArray(value) ? structuredClone(value as Record<string, unknown>) : {};
@@ -99,9 +115,10 @@ function normalizeCharacterBookEntry(value: unknown, index: number): CharacterBo
   };
 }
 
-export function normalizeCharacterCard(input: unknown): TavernCardV2 {
+export function normalizeCharacterCard(input: unknown): TavernCard {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('文件内容不是角色卡 JSON 对象');
   const raw = structuredClone(input) as Record<string, unknown>;
+  const v3 = isV3CharacterCard(raw);
   const source = raw.data && typeof raw.data === 'object' && !Array.isArray(raw.data) ? raw.data as Record<string, unknown> : raw;
   const normalized: TavernCardData = {
     ...source,
@@ -119,6 +136,15 @@ export function normalizeCharacterCard(input: unknown): TavernCardV2 {
     creator: asString(source.creator),
     character_version: asString(source.character_version, '1.0'),
     extensions: asRecord(source.extensions),
+    assets: Array.isArray(source.assets) ? structuredClone(source.assets) as TavernCardData['assets'] : undefined,
+    nickname: typeof source.nickname === 'string' ? source.nickname : undefined,
+    creator_notes_multilingual: source.creator_notes_multilingual && typeof source.creator_notes_multilingual === 'object' && !Array.isArray(source.creator_notes_multilingual)
+      ? Object.fromEntries(Object.entries(source.creator_notes_multilingual).filter(([, value]) => typeof value === 'string')) as Record<string, string>
+      : undefined,
+    source: v3 ? asStringArray(source.source) : undefined,
+    group_only_greetings: v3 ? asStringArray(source.group_only_greetings) : undefined,
+    creation_date: typeof source.creation_date === 'number' && Number.isFinite(source.creation_date) ? source.creation_date : undefined,
+    modification_date: typeof source.modification_date === 'number' && Number.isFinite(source.modification_date) ? source.modification_date : undefined,
   };
   if (source.character_book && typeof source.character_book === 'object' && !Array.isArray(source.character_book)) {
     const book = source.character_book as Record<string, unknown>;
@@ -133,7 +159,7 @@ export function normalizeCharacterCard(input: unknown): TavernCardV2 {
       entries: Array.isArray(book.entries) ? book.entries.map((entry, index) => normalizeCharacterBookEntry(entry, index)) : [],
     };
   }
-  return { ...raw, spec: 'chara_card_v2', spec_version: '2.0', data: normalized };
+  return { ...raw, spec: v3 ? 'chara_card_v3' : 'chara_card_v2', spec_version: v3 ? (typeof raw.spec_version === 'string' ? raw.spec_version : '3.0') : '2.0', data: normalized };
 }
 
 export function draftFromCard(card: TavernCardV2, id = crypto.randomUUID()): CharacterDraft {
@@ -186,5 +212,5 @@ export function restoreWorkspace(input: unknown): CharacterWorkspace | null {
 
 export function cardForExport(draft: CharacterDraft): TavernCardV2 {
   const alternateGreetings = draft.greetings.slice(1).filter(greeting => greeting.active).map(greeting => greeting.content);
-  return { ...draft.card, spec: 'chara_card_v2', spec_version: '2.0', data: { ...draft.card.data, first_mes: draft.greetings[0]?.content ?? '', alternate_greetings: alternateGreetings } };
+  return { ...draft.card, spec: draft.card.spec, spec_version: draft.card.spec_version, data: { ...draft.card.data, first_mes: draft.greetings[0]?.content ?? '', alternate_greetings: alternateGreetings } };
 }
