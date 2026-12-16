@@ -15,6 +15,22 @@ export type CharacterBookEntry = {
   id?: number;
   comment?: string;
   name?: string;
+  probability?: number | null;
+  useProbability?: boolean;
+  group?: string;
+  groupOverride?: boolean;
+  groupWeight?: number;
+  scanDepth?: number | null;
+  matchWholeWords?: boolean | null;
+  useGroupScoring?: boolean | null;
+  sticky?: number | null;
+  cooldown?: number | null;
+  delay?: number | null;
+  minActivations?: number;
+  excludeRecursion?: boolean;
+  preventRecursion?: boolean;
+  delayUntilRecursion?: number | boolean;
+  ignoreBudget?: boolean;
   [key: string]: unknown;
 };
 

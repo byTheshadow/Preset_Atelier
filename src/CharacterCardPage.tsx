@@ -3,6 +3,7 @@ import { AlertTriangle, ArrowDown, ArrowLeft, ArrowUp, BookOpen, Check, ChevronR
 import { createPortal } from 'react-dom';
 import { cardForExport, draftFromCard, normalizeCharacterCard, restoreWorkspace, starterWorkspace, type CharacterBook, type CharacterBookEntry, type CharacterDraft, type CharacterWorkspace, type GreetingEditorData, type JsonValue } from './character-card';
 import { simulateWorldInfo, splitSimulationMessages } from './world-info';
+import { runRegexPreview } from './regex-engine';
 
 type CharacterTextField = 'name' | 'description' | 'personality' | 'scenario' | 'first_mes' | 'mes_example' | 'creator_notes' | 'system_prompt' | 'post_history_instructions' | 'creator' | 'character_version';
 type RegexScriptRecord = Record<string, JsonValue>;
@@ -83,20 +84,6 @@ const sanitizeRegexHtml = (html: string) => {
   }));
   return { html: root.innerHTML, filtered: before !== root.innerHTML };
 };
-const regexSourceIsEscaped = (source: string, index: number) => {
-  let backslashes = 0;
-  for (let cursor = index - 1; cursor >= 0 && source[cursor] === '\\'; cursor -= 1) backslashes += 1;
-  return backslashes % 2 === 1;
-};
-const parseRegexSource = (source: string) => {
-  if (!source.startsWith('/')) return new RegExp(source);
-  let closing = -1;
-  for (let index = source.length - 1; index > 0; index -= 1) {
-    if (source[index] === '/' && !regexSourceIsEscaped(source, index)) { closing = index; break; }
-  }
-  if (closing < 1) throw new Error('Find Regex 的斜杠格式不完整');
-  return new RegExp(source.slice(1, closing), source.slice(closing + 1));
-};
 const runRegexPreviewStep = ({
   input,
   findRegex,
@@ -118,44 +105,21 @@ const runRegexPreviewStep = ({
   characterName: string;
   openingButtonsHtml: string;
 }) => {
-  const previewMacros = (value: string) => {
-    if (options.substituteRegex === 0) return value;
-    const escapeRegex = (literal: string) => literal.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
-    return value.replace(/\{\{([^{}]+)\}\}/gi, (whole, macro: string) => {
-      const name = macro.trim().toLowerCase();
-      if (name !== 'char' && name !== 'character') return whole;
-      return options.substituteRegex === 2 ? escapeRegex(characterName) : characterName;
-    });
-  };
   if (options.disabled) return { output: input, matchCount: 0, pattern: '', error: '', skippedReason: '规则已 Disabled，SillyTavern 不会执行' };
   if (!placement.includes(2)) return { output: input, matchCount: 0, pattern: '', error: '', skippedReason: '当前测试输入按 AI Response 模拟；作用范围未包含 2' };
   try {
-    const pattern = parseRegexSource(previewMacros(findRegex.trim()));
     const trims = trimStrings.split(/\r?\n/).filter(value => value.length > 0);
-    const trimValue = (value: unknown) => trims.reduce((result, item) => result.replaceAll(item, ''), String(value ?? ''));
     const replacement = replaceString
-      .replace(/\{\{buttons\}\}/gi, target === 'opening' ? openingButtonsHtml : '')
-      .replace(/\{\{(char|character)\}\}/gi, characterName);
-    let matchCount = 0;
-    const output = input.replace(pattern, (...args: unknown[]) => {
-      matchCount += 1;
-      const matched = String(args[0] ?? '');
-      const offsetIndex = args.findIndex((value, index) => index > 0 && typeof value === 'number');
-      const captureValues = args.slice(1, offsetIndex < 0 ? undefined : offsetIndex);
-      const namedGroups = args.length && args[args.length - 1] && typeof args[args.length - 1] === 'object'
-        ? args[args.length - 1] as Record<string, unknown>
-        : {};
-      // SillyTavern turns {{match}}/$& into $0, then trims each captured token
-      // while expanding Replace With. Do not trim the complete HTML result.
-      const replacementWithMatch = replacement.replace(/\{\{match\}\}/gi, '$0').replace(/\$&/g, '$0').replace(/\$\$/g, '$');
-      return replacementWithMatch.replace(/\$(\d+)|\$<([^>]+)>/g, (_, number: string, name: string) => {
-        const value = number
-          ? number === '0' ? matched : captureValues[Number(number) - 1]
-          : namedGroups[name];
-        return trimValue(value);
-      });
+      .replace(/\{\{buttons\}\}/gi, target === 'opening' ? openingButtonsHtml : '');
+    const result = runRegexPreview({
+      input,
+      findRegex: findRegex.trim(),
+      replaceString: replacement,
+      trimStrings: trims,
+      substituteRegex: options.substituteRegex,
+      macros: { char: characterName, character: characterName },
     });
-    return { output, matchCount, pattern: pattern.toString(), error: '', skippedReason: '' };
+    return { ...result, error: '', skippedReason: '' };
   } catch (error) {
     return { output: input, matchCount: 0, pattern: '', error: error instanceof Error ? error.message : '正则表达式无效', skippedReason: '' };
   }
@@ -208,6 +172,9 @@ export default function CharacterCardPage() {
   const [selected, setSelected] = useState('intro');
   const [section, setSection] = useState<'basic' | 'greetings' | 'advanced' | 'book'>('basic');
   const [selectedEntry, setSelectedEntry] = useState(0);
+  const [selectedBookEntries, setSelectedBookEntries] = useState<number[]>([]);
+  const [editingTagIndex, setEditingTagIndex] = useState<number | null>(null);
+  const [editingTagValue, setEditingTagValue] = useState('');
   const [bookExtensionsText, setBookExtensionsText] = useState('');
   const [entryExtensionsText, setEntryExtensionsText] = useState('');
   const [v3NotesText, setV3NotesText] = useState('');
@@ -256,7 +223,17 @@ export default function CharacterCardPage() {
   const book = card.data.character_book;
   const entries = book?.entries ?? [];
   const entry = entries[selectedEntry];
-  const bookSimulation = useMemo(() => book ? simulateWorldInfo([{ kind: 'character', book }], bookTestInput, { chat: splitSimulationMessages(bookTestInput) }) : null, [book, bookTestInput]);
+  const bookSimulation = useMemo(() => book ? simulateWorldInfo([{ kind: 'character', book }], bookTestInput, {
+    chat: splitSimulationMessages(bookTestInput),
+    context: {
+      characterDescription: card.data.description,
+      characterPersonality: card.data.personality,
+      characterDepthPrompt: card.data.system_prompt,
+      scenario: card.data.scenario,
+      creatorNotes: card.data.creator_notes,
+    },
+    maxRecursionSteps: 8,
+  }) : null, [book, bookTestInput, card.data.description, card.data.personality, card.data.system_prompt, card.data.scenario, card.data.creator_notes]);
   const activeGreetings = greetings.slice(1).filter(greeting => greeting.active);
   const scopedRegexScripts = (Array.isArray(card.data.extensions.regex_scripts) ? card.data.extensions.regex_scripts : []).filter((item): item is RegexScriptRecord => Boolean(item && typeof item === 'object' && !Array.isArray(item)));
   const openingButtons = activeGreetings.map((greeting, index) => `<button class="open-btn" data-swipe="${index + 1}">${String(index + 1).padStart(2, '0')}. ${greeting.title.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char] ?? char)}</button>`).join('');
@@ -376,6 +353,7 @@ export default function CharacterCardPage() {
 
   useEffect(() => { setBookExtensionsText(JSON.stringify(book?.extensions ?? {}, null, 2)); }, [activeDraft.id, book?.extensions]);
   useEffect(() => { setEntryExtensionsText(JSON.stringify(entry?.extensions ?? {}, null, 2)); }, [activeDraft.id, selectedEntry, entry?.extensions]);
+  useEffect(() => { setSelectedBookEntries([]); setSelectedEntry(0); setEditingTagIndex(null); setEditingTagValue(''); }, [activeDraft.id]);
   useEffect(() => {
     setV3NotesText(JSON.stringify(card.data.creator_notes_multilingual ?? {}, null, 2));
     setV3AssetsText(JSON.stringify(card.data.assets ?? [], null, 2));
@@ -460,7 +438,14 @@ export default function CharacterCardPage() {
   };
   const updateRegexTestInput = (value: string) => {
     if (regexTarget === 'status') setStatusBarInput(value);
-    else updateDraft(draft => ({ ...draft, greetings: draft.greetings.map((item, index) => index === 0 ? { ...item, content: value } : item), card: { ...draft.card, data: { ...draft.card.data, first_mes: value } } }));
+    else {
+      const greetingId = section === 'greetings' || introExpanded ? current.id : 'intro';
+      updateDraft(draft => ({
+        ...draft,
+        greetings: draft.greetings.map(item => item.id === greetingId ? { ...item, content: value } : item),
+        card: greetingId === 'intro' ? { ...draft.card, data: { ...draft.card.data, first_mes: value } } : draft.card,
+      }));
+    }
   };
   const deleteGreeting = () => {
     if (current.id === 'intro') { notify('介绍页固定作为首条消息，不能删除'); return; }
@@ -517,6 +502,31 @@ export default function CharacterCardPage() {
   const updateDraft = (updater: (draft: CharacterDraft) => CharacterDraft) => setWorkspace(currentWorkspace => ({ ...currentWorkspace, characters: currentWorkspace.characters.map(draft => draft.id === activeDraft.id ? updater(draft) : draft) }));
   const updateCard = (key: CharacterTextField, value: string) => updateDraft(draft => ({ ...draft, card: { ...draft.card, data: { ...draft.card.data, [key]: value } } }));
   const updateGreeting = (key: keyof GreetingEditorData, value: string) => updateDraft(draft => ({ ...draft, greetings: draft.greetings.map(item => item.id === selected ? { ...item, [key]: value } : item) }));
+  const normalizeTag = (value: string) => value.trim().replace(/^#+/, '');
+  const addTag = (value: string) => {
+    const tag = normalizeTag(value);
+    if (!tag) return false;
+    if (card.data.tags.some(existing => existing.toLocaleLowerCase() === tag.toLocaleLowerCase())) {
+      notify(`标签「${tag}」已经存在`);
+      return false;
+    }
+    updateDraft(draft => ({ ...draft, card: { ...draft.card, data: { ...draft.card.data, tags: [...draft.card.data.tags, tag] } } }));
+    return true;
+  };
+  const commitTagEdit = (index: number, value: string) => {
+    const tag = normalizeTag(value);
+    setEditingTagIndex(null);
+    if (!tag) {
+      updateDraft(draft => ({ ...draft, card: { ...draft.card, data: { ...draft.card.data, tags: draft.card.data.tags.filter((_, tagIndex) => tagIndex !== index) } } }));
+      return;
+    }
+    if (card.data.tags.some((existing, tagIndex) => tagIndex !== index && existing.toLocaleLowerCase() === tag.toLocaleLowerCase())) {
+      notify(`标签「${tag}」已经存在，保留原标签`);
+      return;
+    }
+    updateDraft(draft => ({ ...draft, card: { ...draft.card, data: { ...draft.card.data, tags: draft.card.data.tags.map((item, tagIndex) => tagIndex === index ? tag : item) } } }));
+  };
+  const removeTag = (index: number) => updateDraft(draft => ({ ...draft, card: { ...draft.card, data: { ...draft.card.data, tags: draft.card.data.tags.filter((_, tagIndex) => tagIndex !== index) } } }));
   const updateBook = (updater: (current: CharacterBook) => CharacterBook) => updateDraft(draft => {
     const currentBook = draft.card.data.character_book ?? { extensions: {}, entries: [] };
     return { ...draft, card: { ...draft.card, data: { ...draft.card.data, character_book: updater(currentBook) } } };
@@ -570,6 +580,9 @@ export default function CharacterCardPage() {
     const candidate = value.extensions?.selectiveLogic ?? value.extensions?.selective_logic;
     return typeof candidate === 'number' && [0, 1, 2, 3].includes(candidate) ? candidate : 0;
   };
+  const entryExtensionBoolean = (value: CharacterBookEntry, key: string, fallback = false) => typeof value.extensions?.[key] === 'boolean' ? value.extensions[key] as boolean : fallback;
+  const entryExtensionNumber = (value: CharacterBookEntry, key: string, fallback = 0) => typeof value.extensions?.[key] === 'number' && Number.isFinite(value.extensions[key]) ? value.extensions[key] as number : fallback;
+  const updateEntryExtension = (key: string, value: JsonValue | undefined) => updateEntry(current => ({ ...current, extensions: { ...current.extensions, ...(value === undefined ? {} : { [key]: value }) } }));
   const updateSelectiveLogic = (value: number) => updateEntry(current => ({ ...current, extensions: { ...current.extensions, selectiveLogic: value } }));
   const entryPositionValue = (value: CharacterBookEntry): CharacterBookEntry['position'] => value.extensions?.position === 1 ? 'after_char' : value.extensions?.position === 0 ? 'before_char' : (value.position ?? 'before_char');
   const entryCaseSensitiveValue = (value: CharacterBookEntry) => typeof value.extensions?.case_sensitive === 'boolean' ? value.extensions.case_sensitive : (value.case_sensitive ?? false);
@@ -604,6 +617,51 @@ export default function CharacterCardPage() {
   const download = (filename: string, content: string, type = 'application/json') => {
     const url = URL.createObjectURL(new Blob([content], { type }));
     const anchor = document.createElement('a'); anchor.href = url; anchor.download = filename; anchor.click(); URL.revokeObjectURL(url);
+  };
+  const selectedBookIndexes = selectedBookEntries.filter(index => index >= 0 && index < entries.length);
+  const toggleBookEntrySelection = (index: number) => setSelectedBookEntries(currentSelection => currentSelection.includes(index) ? currentSelection.filter(item => item !== index) : [...currentSelection, index].sort((a, b) => a - b));
+  const selectAllBookEntries = () => setSelectedBookEntries(entries.map((_, index) => index));
+  const invertBookEntrySelection = () => setSelectedBookEntries(entries.map((_, index) => index).filter(index => !selectedBookIndexes.includes(index)));
+  const batchUpdateBookEntries = (updater: (entry: CharacterBookEntry) => CharacterBookEntry, message: string) => {
+    if (!selectedBookIndexes.length) return;
+    const indexes = new Set(selectedBookIndexes);
+    updateBook(current => ({ ...current, entries: current.entries.map((item, index) => indexes.has(index) ? updater(item) : item) }));
+    notify(message);
+  };
+  const batchSetBookPosition = (position: CharacterBookEntry['position']) => batchUpdateBookEntries(current => ({
+    ...current,
+    position,
+    extensions: Object.prototype.hasOwnProperty.call(current.extensions, 'position') ? { ...current.extensions, position: position === 'after_char' ? 1 : 0 } : current.extensions,
+  }), `已将 ${selectedBookIndexes.length} 条条目设为${position === 'after_char' ? '角色定义后' : '角色定义前'}`);
+  const batchShiftInsertionOrder = (delta: number) => batchUpdateBookEntries(current => ({ ...current, insertion_order: (current.insertion_order ?? 0) + delta }), `已调整 ${selectedBookIndexes.length} 条条目的插入顺序`);
+  const duplicateSelectedBookEntries = () => {
+    if (!selectedBookIndexes.length) return;
+    const selected = selectedBookIndexes.map(index => structuredClone(entries[index]));
+    const numericIds = entries.map(item => item.id).filter((id): id is number => typeof id === 'number' && Number.isFinite(id));
+    const nextId = Math.max(-1, ...numericIds) + 1;
+    const copies = selected.map((item, index) => ({ ...item, id: nextId + index, name: item.name ? `${item.name} 副本` : item.name }));
+    const firstNewIndex = entries.length;
+    updateBook(current => ({ ...current, entries: [...current.entries, ...copies] }));
+    setSelectedBookEntries(copies.map((_, index) => firstNewIndex + index));
+    notify(`已复制 ${copies.length} 条条目，原条目未修改`);
+  };
+  const exportSelectedBookEntries = () => {
+    if (!selectedBookIndexes.length || !book) return;
+    const selected = selectedBookIndexes.map(index => structuredClone(entries[index]));
+    const slug = card.data.name.replace(/[^\w\u4e00-\u9fff-]+/g, '-') || 'character-card';
+    download(`${slug}-character-book-selection.json`, JSON.stringify({ ...book, entries: selected }, null, 2));
+    notify(`已导出 ${selected.length} 条角色书条目`);
+  };
+  const deleteSelectedBookEntries = () => {
+    if (!selectedBookIndexes.length) return;
+    void askConfirmation({ title: '批量删除角色书条目', message: `确定删除已选的 ${selectedBookIndexes.length} 条条目吗？未知字段和扩展会随这些条目一起移除，且无法撤销。`, confirmLabel: '删除已选条目', danger: true }).then(confirmed => {
+      if (!confirmed) return;
+      const indexes = new Set(selectedBookIndexes);
+      updateBook(current => ({ ...current, entries: current.entries.filter((_, index) => !indexes.has(index)) }));
+      setSelectedBookEntries([]);
+      setSelectedEntry(Math.max(0, Math.min(selectedEntry, entries.length - selectedBookIndexes.length - 1)));
+      notify(`已删除 ${selectedBookIndexes.length} 条角色书条目`);
+    });
   };
   const crc32 = (bytes: Uint8Array) => {
     let crc = 0xffffffff;
@@ -908,7 +966,7 @@ export default function CharacterCardPage() {
         {section === 'basic' ? <div className="card-fields">
            <label className="field-wide">角色名 <span className="field-key">name</span><input value={card.data.name} onChange={event => updateCard('name', event.target.value)}/></label>{card.spec === 'chara_card_v3' && <><label className="field-wide">酒馆内称呼 <span className="field-key">nickname</span><FieldHint field="nickname" description="V3 中用于提示词里的角色称呼；留空时 SillyTavern 回退到 name。"/><input value={card.data.nickname ?? ''} onChange={event => updateDraft(draft => ({ ...draft, card: { ...draft.card, data: { ...draft.card.data, nickname: event.target.value } } }))} placeholder="留空时使用角色名"/></label><label className="field-wide">来源链接 <span className="field-key">source</span><FieldHint field="source" description="V3 的来源字符串数组；只记录来源，不会自动下载或上传外部资源。"/><input value={(card.data.source ?? []).join(', ')} onChange={event => updateDraft(draft => ({ ...draft, card: { ...draft.card, data: { ...draft.card.data, source: parseStringList(event.target.value) } } }))} placeholder="多个来源用逗号分隔"/></label></>}
           <label>创建者 <span className="field-key">creator</span><input value={card.data.creator} onChange={event => updateCard('creator', event.target.value)}/></label><label>角色版本 <span className="field-key">character_version</span><input value={card.data.character_version} onChange={event => updateCard('character_version', event.target.value)}/></label>
-          <label className="field-wide">标签 <span className="field-key">tags</span><div className="tag-input">{card.data.tags.map(tag => <span key={tag}>#{tag}</span>)}<input aria-label="添加标签" placeholder="输入标签后回车" onKeyDown={event => { if (event.key === 'Enter' && event.currentTarget.value.trim()) { updateDraft(draft => ({ ...draft, card: { ...draft.card, data: { ...draft.card.data, tags: [...draft.card.data.tags, event.currentTarget.value.trim()] } } })); event.currentTarget.value = ''; } }}/></div></label>
+          <label className="field-wide">标签 <span className="field-key">tags</span><div className="tag-input" role="list" aria-label="角色标签">{card.data.tags.map((tag, index) => <span className="tag-chip" key={`${tag}-${index}`} role="listitem">{editingTagIndex === index ? <input className="tag-edit-input" autoFocus value={editingTagValue} aria-label={`编辑标签 ${tag}`} onChange={event => setEditingTagValue(event.target.value)} onBlur={() => commitTagEdit(index, editingTagValue)} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); commitTagEdit(index, editingTagValue); } if (event.key === 'Escape') setEditingTagIndex(null); }}/> : <button type="button" className="tag-edit-button" onClick={() => { setEditingTagIndex(index); setEditingTagValue(tag); }} title="点击编辑标签">#{tag}</button>}<button type="button" className="tag-remove-button" aria-label={`删除标签 ${tag}`} title="删除标签" onClick={() => removeTag(index)}><X size={12}/></button></span>)}<input aria-label="添加标签" placeholder="输入标签后回车" onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); if (addTag(event.currentTarget.value)) event.currentTarget.value = ''; } }}/></div><small>点击标签文字可重命名；重复标签不会再次添加。</small></label>
           <label className="field-wide">角色描述 <span className="field-key">description</span><textarea value={card.data.description} onChange={event => updateCard('description', event.target.value)}/></label>
           <label className="field-half">性格 <span className="field-key">personality</span><textarea value={card.data.personality} onChange={event => updateCard('personality', event.target.value)}/></label>
           <label className="field-half">场景 <span className="field-key">scenario</span><textarea value={card.data.scenario} onChange={event => updateCard('scenario', event.target.value)}/></label>
@@ -957,9 +1015,10 @@ export default function CharacterCardPage() {
 
       {section === 'book' ? <aside className="panel greeting-panel book-entry-panel">
         <div className="greeting-heading"><div><span className="eyebrow">CHARACTER BOOK</span><h2>条目 <span className="count">{entries.length}</span></h2></div><button className="icon-button add" onClick={addBookEntry} title="新增条目"><Plus size={18}/></button></div>
-        <p className="muted">每条记录保留官方字段、扩展和导入的未知字段。</p>
+        <p className="muted">每条记录保留官方字段、扩展和导入的未知字段。批量操作只改选中条目的显式字段，不会重写未知字段。</p>
         {!entries.length && <div className="entry-empty">创建第一条条目，设置关键词和插入内容。</div>}
-        <div className="greeting-list book-entry-list">{entries.map((item, index) => <button key={`${item.id ?? 'entry'}-${index}`} className={`greeting-row ${selectedEntry === index ? 'selected' : ''}`} onClick={() => { setSelectedEntry(index); setExtensionError(''); }}><span className="greeting-index">{String(index + 1).padStart(2, '0')}</span><span className="greeting-copy"><strong>{item.name || item.comment || `条目 ${index + 1}`}</strong><small>{item.keys.join('、') || '未设置关键词'}{item.enabled ? '' : ' · 已停用'}</small></span><ChevronRight size={15}/></button>)}</div>
+        {!!entries.length && <div className="book-bulk-toolbar"><div className="book-bulk-heading"><strong>批量操作</strong><small>已选 {selectedBookIndexes.length} / {entries.length}</small></div><div className="book-bulk-select-actions"><button type="button" className="button subtle" onClick={selectAllBookEntries}>全选</button><button type="button" className="button subtle" onClick={invertBookEntrySelection}>反选</button><button type="button" className="button subtle" onClick={() => setSelectedBookEntries([])} disabled={!selectedBookIndexes.length}>清空</button></div><div className="book-bulk-actions"><button type="button" className="button subtle" disabled={!selectedBookIndexes.length} onClick={() => batchUpdateBookEntries(current => ({ ...current, enabled: true }), '已批量启用角色书条目')}>启用</button><button type="button" className="button subtle" disabled={!selectedBookIndexes.length} onClick={() => batchUpdateBookEntries(current => ({ ...current, enabled: false }), '已批量停用角色书条目')}>停用</button><button type="button" className="button subtle" disabled={!selectedBookIndexes.length} onClick={() => batchSetBookPosition('before_char')}>前置</button><button type="button" className="button subtle" disabled={!selectedBookIndexes.length} onClick={() => batchSetBookPosition('after_char')}>后置</button><button type="button" className="button subtle" disabled={!selectedBookIndexes.length} onClick={() => batchShiftInsertionOrder(-10)}>顺序 −10</button><button type="button" className="button subtle" disabled={!selectedBookIndexes.length} onClick={() => batchShiftInsertionOrder(10)}>顺序 +10</button><button type="button" className="button subtle" disabled={!selectedBookIndexes.length} onClick={duplicateSelectedBookEntries}>复制</button><button type="button" className="button subtle" disabled={!selectedBookIndexes.length} onClick={exportSelectedBookEntries}>导出</button><button type="button" className="button subtle danger-action" disabled={!selectedBookIndexes.length} onClick={deleteSelectedBookEntries}>删除</button></div></div>}
+        <div className="greeting-list book-entry-list">{entries.map((item, index) => <div key={`${item.id ?? 'entry'}-${index}`} className={`book-entry-row ${selectedBookIndexes.includes(index) ? 'bulk-selected' : ''}`}><label className="book-entry-select" title="选择此条目"><input type="checkbox" checked={selectedBookIndexes.includes(index)} onChange={() => toggleBookEntrySelection(index)} aria-label={`选择条目 ${index + 1}`}/></label><button type="button" className={`greeting-row ${selectedEntry === index ? 'selected' : ''}`} onClick={() => { setSelectedEntry(index); setExtensionError(''); }}><span className="greeting-index">{String(index + 1).padStart(2, '0')}</span><span className="greeting-copy"><strong>{item.name || item.comment || `条目 ${index + 1}`}</strong><small>{item.keys.join('、') || '未设置关键词'}{item.enabled ? '' : ' · 已停用'}</small></span><ChevronRight size={15}/></button></div>)}</div>
         {entry && <div className="book-entry-fields card-fields">
           <label className="field-wide">条目名称 <span className="field-key">name</span><input value={entry.name ?? ''} onChange={event => updateEntry(current => ({ ...current, name: event.target.value }))}/></label>
           <label className="field-wide">备注 <span className="field-key">comment</span><input value={entry.comment ?? ''} onChange={event => updateEntry(current => ({ ...current, comment: event.target.value }))}/></label>
@@ -975,6 +1034,7 @@ export default function CharacterCardPage() {
           <label className="field-toggle"><input type="checkbox" checked={entry.selective ?? false} onChange={event => updateEntry(current => ({ ...current, selective: event.target.checked }))}/><span className="field-toggle-copy">次关键词筛选</span><span className="field-key">selective</span></label>
           <label>Selective Logic <span className="field-key">extensions.selectiveLogic</span><select value={selectiveLogicValue(entry)} onChange={event => updateSelectiveLogic(Number(event.target.value))}><option value={0}>AND ANY · 任一次关键词</option><option value={3}>AND ALL · 全部次关键词</option><option value={2}>NOT ANY · 不得命中任一</option><option value={1}>NOT ALL · 不必全部命中</option></select><small>仅在 selective 开启且存在 secondary_keys 时生效；缺省为 AND ANY。</small></label>
           <label className="field-toggle"><input type="checkbox" checked={entryCaseSensitiveValue(entry)} onChange={event => updateEntryCaseSensitive(event.target.checked)}/><span className="field-toggle-copy">区分大小写</span><span className="field-key">case_sensitive</span></label>
+          <details className="field-wide book-advanced-details"><summary>World Info 高级触发与调度<FieldHint field="World Info 高级字段" description="这些字段会写入 character_book.entries[i].extensions，并由 SillyTavern 转换为 World Info 运行字段。当前页面只做确定性本地模拟，sticky/cooldown/delay 的聊天时间线仍需实机验证。"/></summary><div className="book-advanced-grid"><label className="field-toggle"><input type="checkbox" checked={entry.matchWholeWords ?? entryExtensionBoolean(entry, 'match_whole_words')} onChange={event => updateEntryExtension('match_whole_words', event.target.checked)}/><span className="field-toggle-copy">整词匹配</span><span className="field-key">match_whole_words</span></label><label className="field-toggle"><input type="checkbox" checked={entryExtensionBoolean(entry, 'match_persona_description')} onChange={event => updateEntryExtension('match_persona_description', event.target.checked)}/><span className="field-toggle-copy">扫描用户人设</span><span className="field-key">match_persona_description</span></label><label className="field-toggle"><input type="checkbox" checked={entryExtensionBoolean(entry, 'match_character_description')} onChange={event => updateEntryExtension('match_character_description', event.target.checked)}/><span className="field-toggle-copy">扫描角色描述</span><span className="field-key">match_character_description</span></label><label className="field-toggle"><input type="checkbox" checked={entryExtensionBoolean(entry, 'match_character_personality')} onChange={event => updateEntryExtension('match_character_personality', event.target.checked)}/><span className="field-toggle-copy">扫描角色性格</span><span className="field-key">match_character_personality</span></label><label className="field-toggle"><input type="checkbox" checked={entryExtensionBoolean(entry, 'match_character_depth_prompt')} onChange={event => updateEntryExtension('match_character_depth_prompt', event.target.checked)}/><span className="field-toggle-copy">扫描角色深度提示词</span><span className="field-key">match_character_depth_prompt</span></label><label className="field-toggle"><input type="checkbox" checked={entryExtensionBoolean(entry, 'match_scenario')} onChange={event => updateEntryExtension('match_scenario', event.target.checked)}/><span className="field-toggle-copy">扫描场景</span><span className="field-key">match_scenario</span></label><label className="field-toggle"><input type="checkbox" checked={entryExtensionBoolean(entry, 'match_creator_notes')} onChange={event => updateEntryExtension('match_creator_notes', event.target.checked)}/><span className="field-toggle-copy">扫描创建者笔记</span><span className="field-key">match_creator_notes</span></label><label>条目扫描深度 <span className="field-key">scan_depth</span><input type="number" min="0" value={entryExtensionNumber(entry, 'scan_depth', entry.scanDepth ?? 0) || ''} onChange={event => updateEntryExtension('scan_depth', numberValue(event.target.value))}/></label><label className="field-toggle"><input type="checkbox" checked={entryExtensionBoolean(entry, 'use_probability')} onChange={event => updateEntryExtension('use_probability', event.target.checked)}/><span className="field-toggle-copy">启用概率</span><span className="field-key">use_probability</span></label><label>命中概率 (%) <span className="field-key">probability</span><input type="number" min="0" max="100" value={entryExtensionNumber(entry, 'probability', entry.probability ?? 100)} onChange={event => updateEntryExtension('probability', Math.max(0, Math.min(100, numberValue(event.target.value, 100))))}/></label><label>分组名称 <span className="field-key">group</span><input value={typeof entry.extensions.group === 'string' ? entry.extensions.group : entry.group ?? ''} onChange={event => updateEntryExtension('group', event.target.value)}/></label><label>分组权重 <span className="field-key">group_weight</span><input type="number" min="1" value={entryExtensionNumber(entry, 'group_weight', entry.groupWeight ?? 100)} onChange={event => updateEntryExtension('group_weight', Math.max(1, numberValue(event.target.value, 100)))}/></label><label className="field-toggle"><input type="checkbox" checked={entryExtensionBoolean(entry, 'use_group_scoring')} onChange={event => updateEntryExtension('use_group_scoring', event.target.checked)}/><span className="field-toggle-copy">启用分组评分</span><span className="field-key">use_group_scoring</span></label><label className="field-toggle"><input type="checkbox" checked={entryExtensionBoolean(entry, 'group_override')} onChange={event => updateEntryExtension('group_override', event.target.checked)}/><span className="field-toggle-copy">分组覆盖</span><span className="field-key">group_override</span></label><label>Sticky <span className="field-key">sticky</span><input type="number" min="1" value={entryExtensionNumber(entry, 'sticky', entry.sticky ?? 0) || ''} onChange={event => updateEntryExtension('sticky', numberValue(event.target.value))}/></label><label>Cooldown <span className="field-key">cooldown</span><input type="number" min="1" value={entryExtensionNumber(entry, 'cooldown', entry.cooldown ?? 0) || ''} onChange={event => updateEntryExtension('cooldown', numberValue(event.target.value))}/></label><label>Delay <span className="field-key">delay</span><input type="number" min="1" value={entryExtensionNumber(entry, 'delay', entry.delay ?? 0) || ''} onChange={event => updateEntryExtension('delay', numberValue(event.target.value))}/></label><label className="field-toggle"><input type="checkbox" checked={entryExtensionBoolean(entry, 'exclude_recursion')} onChange={event => updateEntryExtension('exclude_recursion', event.target.checked)}/><span className="field-toggle-copy">递归时排除</span><span className="field-key">exclude_recursion</span></label><label className="field-toggle"><input type="checkbox" checked={entryExtensionBoolean(entry, 'prevent_recursion')} onChange={event => updateEntryExtension('prevent_recursion', event.target.checked)}/><span className="field-toggle-copy">阻止递归</span><span className="field-key">prevent_recursion</span></label><label className="field-toggle"><input type="checkbox" checked={entryExtensionBoolean(entry, 'delay_until_recursion')} onChange={event => updateEntryExtension('delay_until_recursion', event.target.checked)}/><span className="field-toggle-copy">仅递归触发</span><span className="field-key">delay_until_recursion</span></label><label className="field-toggle"><input type="checkbox" checked={entryExtensionBoolean(entry, 'ignore_budget')} onChange={event => updateEntryExtension('ignore_budget', event.target.checked)}/><span className="field-toggle-copy">忽略预算</span><span className="field-key">ignore_budget</span></label></div><small>本地模拟会读取关键词、来源开关、整词、概率、分组、预算和递归字段；概率使用固定种子以便每次预览稳定。Sticky/Cooldown/Delay 的“当前已激活/冷却”状态属于聊天元数据，需在真实 SillyTavern 验收。</small></details>
           <label className="field-wide">条目扩展 <span className="field-key">extensions</span><textarea className="json-field" spellCheck={false} value={entryExtensionsText} onChange={event => setEntryExtensions(event.target.value)} onBlur={saveEntryExtensions}/></label>
           {extensionError && <p className="extension-error field-wide" role="status">{extensionError}</p>}
           <button className="button subtle danger-action field-wide" onClick={removeBookEntry}>删除此条目</button>
@@ -997,7 +1057,7 @@ export default function CharacterCardPage() {
         <div className="regex-target-switch" role="tablist" aria-label="正则规则类型"><button type="button" role="tab" aria-selected={regexTarget === 'opening'} className={regexTarget === 'opening' ? 'active' : ''} onClick={() => setRegexTarget('opening')}>介绍页开场按钮</button><button type="button" role="tab" aria-selected={regexTarget === 'status'} className={regexTarget === 'status' ? 'active' : ''} onClick={() => setRegexTarget('status')}>普通状态栏</button></div>
          <div className="scoped-regex-panel scoped-regex-panel-top"><div className="scoped-regex-heading"><div><span className="eyebrow">SCOPED REGEX</span><strong>角色专属正则</strong></div><FieldHint field="Scoped Regex" description="只随当前角色卡保存到 data.extensions.regex_scripts。导入 SillyTavern 后，还需要在 Regex 扩展中允许该角色的 Scoped Regex，规则才会运行。"/></div><small>当前编辑：{activeRegexName} · 名称按钮用于载入规则，垃圾桶用于删除。</small><div className="scoped-regex-list">{scopedRegexScripts.length ? scopedRegexScripts.map((script, index) => <div className="scoped-regex-item" key={`${String(script.id ?? script.scriptName ?? index)}`}><button type="button" className="scoped-regex-item-name" onClick={() => selectRegexScript(script)}>{String(script.scriptName ?? `规则 ${index + 1}`)}</button><button type="button" className="scoped-regex-item-delete" aria-label={`删除${String(script.scriptName ?? `规则 ${index + 1}`)}`} title="删除此规则" onClick={() => removeScopedRegex(script)}><Trash2 size={13}/></button></div>) : <span className="muted">当前角色还没有保存专属正则</span>}</div><div className="scoped-regex-actions"><button className="button subtle" onClick={saveRegexToCharacter}>保存当前规则到角色</button><button className="button subtle danger-action" disabled={!activeRegexSaved} onClick={removeRegexFromCharacter}>移除当前规则</button></div></div>
         <p className="modal-description">{regexTarget === 'opening' ? '匹配 first_mes，生成可点击的 alternate_greetings 开场按钮。' : '把状态栏测试文本当作普通聊天内容处理，可用于加标签、换样式或清理格式。'}</p>
-         <div className="workbench-controls"><label className="regex-test-field"><span className="workbench-field-heading"><span className="workbench-field-title">测试输入<FieldHint field="测试输入" description="用一段真实文本检查规则的匹配、替换和 HTML 预览结果。"/></span><button type="button" className="field-expand-button" onClick={() => setRegexTestExpanded(true)}><Maximize2 size={13}/> 放大编辑</button></span><textarea value={activeRegexInput} onChange={event => updateRegexTestInput(event.target.value)} rows={4}/><small>{regexTarget === 'opening' ? '来源：当前介绍页 first_mes；修改会同步回介绍页。' : '可直接编辑状态栏样例，实时查看修改结果。'}</small></label><label><span className="workbench-label-with-hint">Find Regex<FieldHint field="Find Regex" description="用于匹配目标文本的 JavaScript 正则表达式；可使用 /表达式/gi 形式。"/></span><input value={activeRegexFind} onChange={event => setActiveRegexFind(event.target.value)} spellCheck={false}/></label><label><span className="workbench-label-with-hint">Replace With<FieldHint field="Replace With" description={'匹配成功后替换成的内容，支持 $1、$2、$<name> 和 {{match}}。'}/></span><textarea value={activeRegexReplace} onChange={event => setActiveRegexReplace(event.target.value)} rows={3}/><small>支持 $1、$2、{'{{match}}'}；{regexTarget === 'opening' ? <>用 {'{{buttons}}'} 插入开场按钮。</> : '状态栏规则不会生成开场按钮。'}</small></label><label><span className="workbench-label-with-hint">Trim Strings<FieldHint field="Trim Strings" description="在替换前从完整匹配文本中移除的片段，每行一项。"/></span><textarea value={activeRegexTrim} onChange={event => setActiveRegexTrim(event.target.value)} rows={2} placeholder="每行一个要从匹配文本中移除的片段"/></label></div>
+         <div className="workbench-controls"><label className="regex-test-field"><span className="workbench-field-heading"><span className="workbench-field-title">测试输入<FieldHint field="测试输入" description="用一段真实文本检查规则的匹配、替换和 HTML 预览结果。"/></span><button type="button" className="field-expand-button" onClick={() => setRegexTestExpanded(true)}><Maximize2 size={13}/> 放大编辑</button></span><textarea value={activeRegexInput} onChange={event => updateRegexTestInput(event.target.value)} rows={4}/><small>{regexTarget === 'opening' ? `来源：${current.id === 'intro' ? '当前介绍页 first_mes' : `当前额外开场白 alternate_greetings[${Math.max(0, greetings.findIndex(item => item.id === current.id) - 1)}]`}；修改会写回当前卡片。` : '可直接编辑状态栏样例，实时查看修改结果。'}</small></label><label><span className="workbench-label-with-hint">Find Regex<FieldHint field="Find Regex" description="用于匹配目标文本的 JavaScript 正则表达式；可使用 /表达式/gi 形式。"/></span><input value={activeRegexFind} onChange={event => setActiveRegexFind(event.target.value)} spellCheck={false}/></label><label><span className="workbench-label-with-hint">Replace With<FieldHint field="Replace With" description={'匹配成功后替换成的内容，支持 $1、$2、$<name> 和 {{match}}。'}/></span><textarea value={activeRegexReplace} onChange={event => setActiveRegexReplace(event.target.value)} rows={3}/><small>支持 $1、$2、{'{{match}}'}；{regexTarget === 'opening' ? <>用 {'{{buttons}}'} 插入开场按钮。</> : '状态栏规则不会生成开场按钮。'}</small></label><label><span className="workbench-label-with-hint">Trim Strings<FieldHint field="Trim Strings" description="在替换前从完整匹配文本中移除的片段，每行一项。"/></span><textarea value={activeRegexTrim} onChange={event => setActiveRegexTrim(event.target.value)} rows={2} placeholder="每行一个要从匹配文本中移除的片段"/></label></div>
          <fieldset className="regex-runtime-fieldset"><legend>运行语义<FieldHint field="运行语义" description="这些选项会随 Regex JSON 导出，并由 SillyTavern 在聊天显示、发出提示词、编辑消息和历史深度上下文中决定实际是否生效。"/></legend><div className="regex-runtime-grid"><label className="regex-option-toggle" title="禁用脚本；即使保存，SillyTavern 也不会运行它。"><input type="checkbox" checked={activeRegexOptions.disabled} onChange={event => updateActiveRegexOption('disabled', event.target.checked)}/><span>Disabled</span><small>暂不运行</small></label><label className="regex-option-toggle" title="只处理渲染到聊天界面的 Markdown 显示，不改变发给模型的提示词。"><input type="checkbox" checked={activeRegexOptions.markdownOnly} onChange={event => updateActiveRegexOption('markdownOnly', event.target.checked)}/><span>Markdown Only</span><small>只影响显示</small></label><label className="regex-option-toggle" title="只处理发给模型的提示词，不改变聊天界面的显示内容。"><input type="checkbox" checked={activeRegexOptions.promptOnly} onChange={event => updateActiveRegexOption('promptOnly', event.target.checked)}/><span>Prompt Only</span><small>只影响模型</small></label><label className="regex-option-toggle" title="消息被编辑后再次运行这条规则；关闭时，编辑已有消息不会触发它。"><input type="checkbox" checked={activeRegexOptions.runOnEdit} onChange={event => updateActiveRegexOption('runOnEdit', event.target.checked)}/><span>Run on Edit</span><small>编辑消息时运行</small></label><label className="regex-option-select"><span>Macros in Find Regex<FieldHint field="substituteRegex" description="控制 Find Regex 中的 {{user}}、{{char}} 等宏：0 不替换，1 使用原始值，2 使用正则转义后的值。当前预览只知道角色名，其他宏需在酒馆运行时解析。"/></span><select value={activeRegexOptions.substituteRegex} onChange={event => updateActiveRegexOption('substituteRegex', Number(event.target.value))}><option value={0}>Don't substitute</option><option value={1}>Substitute (raw)</option><option value={2}>Substitute (escaped)</option></select></label><label className="regex-depth-field"><span>Min Depth<FieldHint field="Min Depth" description="聊天深度下限：0 是最新消息，1 是上一条。空白或 -1 代表不限制，并会作用于 Continue 的消息。"/></span><input type="number" min="-1" max="9999" placeholder="Unlimited" value={activeRegexOptions.minDepth ?? ''} onChange={event => updateActiveRegexDepth('minDepth', event.target.value)}/></label><label className="regex-depth-field"><span>Max Depth<FieldHint field="Max Depth" description="聊天深度上限：只处理不比该数更深的消息；通常应大于 Min Depth。系统提示和工具提示不受此设置影响。"/></span><input type="number" min="0" max="9999" placeholder="Unlimited" value={activeRegexOptions.maxDepth ?? ''} onChange={event => updateActiveRegexDepth('maxDepth', event.target.value)}/></label></div></fieldset>
           <fieldset className="regex-scope-fieldset"><legend>作用范围<FieldHint field="作用范围" description="决定规则处理用户输入、AI 回复、Slash Commands、World Info 或 Reasoning 的哪类文本。它与 Markdown Only / Prompt Only 是两组独立条件。"/></legend>{[[1,'User Input','用户发送的内容'],[2,'AI Response','生成接口返回的 AI 消息'],[3,'Slash Commands','Slash Command 注入的内容'],[5,'World Info','注入提示词的世界书内容，需要 Prompt Only 或允许修改原始文本'],[6,'Reasoning','模型返回或后续提示词中的推理块']].map(([value,label,description]) => <label key={value} title={String(description)}><input type="checkbox" checked={activeRegexPlacement.includes(Number(value))} onChange={event => setActiveRegexPlacement(currentPlacement => event.target.checked ? [...new Set([...currentPlacement, Number(value)])].sort((a,b)=>a-b) : currentPlacement.filter(item => item !== Number(value)))}/><span>{String(label)}</span><FieldHint field={String(label)} description={String(description)}/></label>)}</fieldset>
          <div className={`regex-workbench-status ${regexPreview.error ? 'error' : ''}`}>{regexPreview.error || regexPreview.skippedReason || `${regexPreview.matchCount} 个匹配 · ${regexPreview.pattern || '等待输入'}`}<span>{regexTarget === 'opening' ? `${regexPreview.swipeNumbers.length} 个 data-swipe · ${regexPreview.sequential ? '编号连续' : '编号检查未通过'}` : '普通状态栏预览 · 不会写入 alternate_greetings'} · {activeRegexOptions.promptOnly && activeRegexOptions.markdownOnly ? '显示 + 提示词' : activeRegexOptions.promptOnly ? '仅提示词' : activeRegexOptions.markdownOnly ? '仅显示' : '原始文本'}{regexPreview.filtered ? ' · 预览已过滤危险内容' : ''}</span></div>
@@ -1007,7 +1067,7 @@ export default function CharacterCardPage() {
          <footer><span>保存会写入当前角色的 Scoped Regex；测试输入只用于预览，不会改变运行时聊天历史。</span><div className="workbench-footer-actions"><button className="button subtle" onClick={exportCurrentRegex}>导出当前规则</button><button className="button primary" onClick={() => setRegexWorkbenchOpen(false)}>完成</button></div></footer>
       </section>
     </div>}
-    {regexTestExpanded && <div className="card-modal-backdrop regex-test-modal-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setRegexTestExpanded(false); }}><section className="card-modal regex-test-modal" role="dialog" aria-modal="true" aria-labelledby="regex-test-modal-title"><header><div><span className="eyebrow">REGEX TEST INPUT</span><h2 id="regex-test-modal-title">放大编辑测试输入</h2></div><button className="icon-button" aria-label="关闭测试输入放大编辑" onClick={() => setRegexTestExpanded(false)}><X size={17}/></button></header><p className="modal-description">{regexTarget === 'opening' ? '这里编辑的内容会同步写回角色卡的 first_mes。' : '这里编辑普通状态栏样例，不会写入角色卡正文。'}</p><textarea className="regex-test-expanded-input" autoFocus value={activeRegexInput} onChange={event => updateRegexTestInput(event.target.value)}/><footer><span>正则结果会在工作台实时更新。</span><button className="button primary" onClick={() => setRegexTestExpanded(false)}>完成</button></footer></section></div>}
+    {regexTestExpanded && <div className="card-modal-backdrop regex-test-modal-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setRegexTestExpanded(false); }}><section className="card-modal regex-test-modal" role="dialog" aria-modal="true" aria-labelledby="regex-test-modal-title"><header><div><span className="eyebrow">REGEX TEST INPUT</span><h2 id="regex-test-modal-title">放大编辑测试输入</h2></div><button className="icon-button" aria-label="关闭测试输入放大编辑" onClick={() => setRegexTestExpanded(false)}><X size={17}/></button></header><p className="modal-description">{regexTarget === 'opening' ? `这里编辑的内容会同步写回${current.id === 'intro' ? '角色卡的 first_mes' : '当前额外开场白'}。` : '这里编辑普通状态栏样例，不会写入角色卡正文。'}</p><textarea className="regex-test-expanded-input" autoFocus value={activeRegexInput} onChange={event => updateRegexTestInput(event.target.value)}/><footer><span>正则结果会在工作台实时更新。</span><button className="button primary" onClick={() => setRegexTestExpanded(false)}>完成</button></footer></section></div>}
     {confirmation && <div className="card-modal-backdrop confirm-modal-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) settleConfirmation(false); }}><section className={`card-modal confirm-modal ${confirmation.danger ? 'danger' : ''}`} role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title" aria-describedby="confirm-modal-message"><header><div className="confirm-modal-heading"><span className="confirm-modal-icon"><AlertTriangle size={18}/></span><div><span className="eyebrow">CONFIRM ACTION</span><h2 id="confirm-modal-title">{confirmation.title}</h2></div></div><button className="icon-button" aria-label="取消" onClick={() => settleConfirmation(false)}><X size={17}/></button></header><p id="confirm-modal-message">{confirmation.message}</p><footer><span>请确认后继续。</span><div className="confirm-modal-actions"><button className="button subtle" onClick={() => settleConfirmation(false)}>{confirmation.cancelLabel ?? '取消'}</button><button className={`button ${confirmation.danger ? 'danger-button' : 'primary'}`} onClick={() => settleConfirmation(true)}>{confirmation.confirmLabel ?? '确定'}</button></div></footer></section></div>}
     {notice && <div className="toast"><Check size={15}/>{notice}</div>}
   </div>;

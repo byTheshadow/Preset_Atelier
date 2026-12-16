@@ -33,6 +33,20 @@ export type WorldInfoSimulationOptions = {
   /** Global fallback settings used when an entry does not override them. */
   caseSensitive?: boolean;
   matchWholeWords?: boolean;
+  /** Character/persona fields enabled by an entry's match_* flags. */
+  context?: {
+    personaDescription?: string;
+    characterDescription?: string;
+    characterPersonality?: string;
+    characterDepthPrompt?: string;
+    scenario?: string;
+    creatorNotes?: string;
+  };
+  /** Deterministic seed for local probability previews; live ST uses Math.random(). */
+  randomSeed?: string | number;
+  /** Approximation of ST's min activations fallback scan. */
+  minActivations?: number;
+  minActivationsDepthMax?: number;
 };
 
 export type WorldInfoSimulationResult = {
@@ -48,8 +62,9 @@ export type WorldInfoSimulationResult = {
 
 const asFiniteNumber = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? value : null;
 const extensionValue = (entry: CharacterBookEntry, key: string) => entry.extensions && typeof entry.extensions === 'object' ? entry.extensions[key] : undefined;
-const extensionNumber = (entry: CharacterBookEntry, key: string) => asFiniteNumber(extensionValue(entry, key));
-const extensionBoolean = (entry: CharacterBookEntry, key: string) => typeof extensionValue(entry, key) === 'boolean' ? extensionValue(entry, key) as boolean : undefined;
+const entryValue = (entry: CharacterBookEntry, ...keys: string[]) => keys.map(key => entry[key] ?? extensionValue(entry, key)).find(value => value !== undefined);
+const entryNumber = (entry: CharacterBookEntry, ...keys: string[]) => { const value = entryValue(entry, ...keys); return asFiniteNumber(value); };
+const entryBoolean = (entry: CharacterBookEntry, ...keys: string[]) => { const value = entryValue(entry, ...keys); return typeof value === 'boolean' ? value : undefined; };
 
 function parseRegexKey(value: string) {
   const source = value.trim();
@@ -71,8 +86,8 @@ function matchesKey(haystack: string, needle: string, entry: CharacterBookEntry,
   const regex = parseRegexKey(needle);
   if (regex) return regex.test(haystack);
 
-  const caseSensitive = extensionBoolean(entry, 'case_sensitive') ?? entry.case_sensitive ?? options.caseSensitive ?? false;
-  const matchWholeWords = extensionBoolean(entry, 'match_whole_words') ?? options.matchWholeWords ?? false;
+  const caseSensitive = entryBoolean(entry, 'caseSensitive', 'case_sensitive') ?? entry.case_sensitive ?? options.caseSensitive ?? false;
+  const matchWholeWords = entryBoolean(entry, 'matchWholeWords', 'match_whole_words') ?? options.matchWholeWords ?? false;
   const source = caseSensitive ? haystack : haystack.toLowerCase();
   const value = caseSensitive ? needle : needle.toLowerCase();
   if (!value) return false;
@@ -81,7 +96,7 @@ function matchesKey(haystack: string, needle: string, entry: CharacterBookEntry,
 }
 
 function selectiveLogic(entry: CharacterBookEntry): WorldInfoLogic {
-  const value = extensionNumber(entry, 'selectiveLogic') ?? extensionNumber(entry, 'selective_logic');
+  const value = entryNumber(entry, 'selectiveLogic', 'selective_logic');
   return value === WORLD_INFO_LOGIC.NOT_ALL || value === WORLD_INFO_LOGIC.NOT_ANY || value === WORLD_INFO_LOGIC.AND_ALL
     ? value
     : WORLD_INFO_LOGIC.AND_ANY;
@@ -102,7 +117,7 @@ function secondaryMatches(entry: CharacterBookEntry, text: string, options: Worl
 }
 
 function entryPosition(entry: CharacterBookEntry): WorldInfoInsertionPosition {
-  const extensionPosition = extensionNumber(entry, 'position');
+  const extensionPosition = entryNumber(entry, 'position');
   switch (extensionPosition) {
     case 1: return 'after';
     case 2: return 'an-top';
@@ -132,8 +147,9 @@ function tokenEstimate(value: string) {
 
 /**
  * A deterministic, local approximation of the current SillyTavern World Info
- * scan. It intentionally models the keyword/recursive/budget path only; vector
- * matching, timed effects, groups and tokenizer-specific counts need a live ST.
+ * scan. It intentionally models the deterministic keyword/recursive/budget path;
+ * live timed-effect state, vector matching, random rolls and tokenizer counts
+ * still need a real SillyTavern instance.
  */
 export function simulateWorldInfo(sources: WorldInfoSource[], input: string, options: WorldInfoSimulationOptions = {}): WorldInfoSimulationResult {
   const onlySources = sources.filter(source => source?.book && Array.isArray(source.book.entries));
@@ -146,6 +162,9 @@ export function simulateWorldInfo(sources: WorldInfoSource[], input: string, opt
   const recursive = options.recursive ?? firstBook?.recursive_scanning ?? false;
   const usedLegacyBookSettings = options.scanDepth === undefined || options.tokenBudget === undefined || options.recursive === undefined;
   const chat = options.chat?.length ? options.chat : [input];
+  const scanContext = options.context ?? {};
+  const minActivations = Math.max(0, Math.floor(options.minActivations ?? 0));
+  const minActivationsDepthMax = Math.max(0, Math.floor(options.minActivationsDepthMax ?? 0));
   const matched = new Set<string>();
   const before: CharacterBookEntry[] = [];
   const after: CharacterBookEntry[] = [];
@@ -156,6 +175,7 @@ export function simulateWorldInfo(sources: WorldInfoSource[], input: string, opt
   let budgetExhausted = false;
   let scanState: 'initial' | 'recursion' = 'initial';
   let steps = 0;
+  let minActivationSkew = 0;
 
   const stableEntries = [...entries].sort((left, right) => {
     const bothCharacterOrGlobal = (left.source.kind === 'character' || left.source.kind === 'global') && (right.source.kind === 'character' || right.source.kind === 'global');
@@ -166,14 +186,57 @@ export function simulateWorldInfo(sources: WorldInfoSource[], input: string, opt
   });
   const entryKey = (sourceIndex: number, entry: CharacterBookEntry, index: number) => `${sourceIndex}:${String(entry.id ?? index)}`;
   const scanTextFor = (entry: CharacterBookEntry) => {
-    const entryDepth = Math.max(0, Math.floor(extensionNumber(entry, 'scan_depth') ?? scanDepth));
+    const entryDepth = Math.max(0, Math.floor(entryNumber(entry, 'scanDepth', 'scan_depth') ?? (scanDepth + minActivationSkew)));
     const recent = entryDepth > 0 ? chat.slice(0, entryDepth) : [];
-    return [...recent, ...recurseText].filter(Boolean).join('\n\x01');
+    const contextParts = [
+      entryBoolean(entry, 'matchPersonaDescription', 'match_persona_description') ? scanContext.personaDescription : '',
+      entryBoolean(entry, 'matchCharacterDescription', 'match_character_description') ? scanContext.characterDescription : '',
+      entryBoolean(entry, 'matchCharacterPersonality', 'match_character_personality') ? scanContext.characterPersonality : '',
+      entryBoolean(entry, 'matchCharacterDepthPrompt', 'match_character_depth_prompt') ? scanContext.characterDepthPrompt : '',
+      entryBoolean(entry, 'matchScenario', 'match_scenario') ? scanContext.scenario : '',
+      entryBoolean(entry, 'matchCreatorNotes', 'match_creator_notes') ? scanContext.creatorNotes : '',
+    ];
+    return [...recent, ...contextParts, ...recurseText].filter(Boolean).join('\n\x01');
+  };
+  const stableHash = (value: string) => [...value].reduce((hash, char) => ((hash * 31) + char.charCodeAt(0)) >>> 0, 7);
+  const passesProbability = (entry: CharacterBookEntry, key: string) => {
+    const useProbability = entryBoolean(entry, 'useProbability', 'use_probability') ?? false;
+    if (!useProbability) return true;
+    const probability = Math.max(0, Math.min(100, entryNumber(entry, 'probability') ?? 100));
+    if (probability >= 100) return true;
+    return (stableHash(`${String(options.randomSeed ?? 'preview')}:${key}`) % 100) < probability;
+  };
+  const groupName = (entry: CharacterBookEntry) => {
+    const value = entryValue(entry, 'group');
+    return typeof value === 'string' ? value.trim() : '';
+  };
+  const groupWeight = (entry: CharacterBookEntry) => Math.max(1, entryNumber(entry, 'groupWeight', 'group_weight') ?? 100);
+  const groupOverride = (entry: CharacterBookEntry) => entryBoolean(entry, 'groupOverride', 'group_override') ?? false;
+  const useGroupScoring = (entry: CharacterBookEntry) => entryBoolean(entry, 'useGroupScoring', 'use_group_scoring') ?? false;
+  const chooseGroupWinner = (candidates: Array<{ entry: CharacterBookEntry; sourceIndex: number; index: number; key: string }>) => {
+    const groups = new Map<string, typeof candidates>();
+    candidates.forEach(candidate => {
+      const group = groupName(candidate.entry);
+      if (!group || groupOverride(candidate.entry)) return;
+      const currentGroup = groups.get(group) ?? [];
+      currentGroup.push(candidate);
+      groups.set(group, currentGroup);
+    });
+    const removed = new Set<string>();
+    groups.forEach(group => {
+      if (group.length < 2 || !group.some(candidate => useGroupScoring(candidate.entry))) return;
+      const totalWeight = group.reduce((sum, candidate) => sum + groupWeight(candidate.entry), 0);
+      const roll = stableHash(`${String(options.randomSeed ?? 'preview')}:group:${groupName(group[0].entry)}`) % totalWeight;
+      let cursor = 0;
+      const winner = group.find(candidate => { cursor += groupWeight(candidate.entry); return roll < cursor; }) ?? group[0];
+      group.forEach(candidate => { if (candidate.key !== winner.key) removed.add(candidate.key); });
+    });
+    return candidates.filter(candidate => !removed.has(candidate.key));
   };
   const addEntry = (entry: CharacterBookEntry, sourceIndex: number, index: number) => {
     const position = entryPosition(entry);
     const cost = tokenEstimate(entry.content);
-    if (tokenBudget > 0 && injectedTokens + cost >= tokenBudget && !extensionBoolean(entry, 'ignore_budget')) {
+    if (tokenBudget > 0 && injectedTokens + cost >= tokenBudget && !entryBoolean(entry, 'ignoreBudget', 'ignore_budget')) {
       skipped.push(entry);
       budgetExhausted = true;
       return false;
@@ -183,7 +246,7 @@ export function simulateWorldInfo(sources: WorldInfoSource[], input: string, opt
     if (position === 'before') before.push(entry);
     else if (position === 'after') after.push(entry);
     else advanced.push({ entry, position });
-    if (!extensionBoolean(entry, 'prevent_recursion')) recurseText.push(entry.content);
+    if (!entryBoolean(entry, 'preventRecursion', 'prevent_recursion')) recurseText.push(entry.content);
     return true;
   };
 
@@ -191,21 +254,28 @@ export function simulateWorldInfo(sources: WorldInfoSource[], input: string, opt
     if (scanState === 'recursion' && !recursive) break;
     if (options.maxRecursionSteps && steps >= options.maxRecursionSteps) break;
     steps += 1;
-    const newlyActivated: Array<{ entry: CharacterBookEntry; source: WorldInfoSource; sourceIndex: number; index: number }> = [];
+    const candidates: Array<{ entry: CharacterBookEntry; source: WorldInfoSource; sourceIndex: number; index: number; key: string }> = [];
     for (const candidate of stableEntries) {
       const { entry, sourceIndex, index } = candidate;
       const key = entryKey(sourceIndex, entry, index);
       if (matched.has(key) || entry.enabled === false) continue;
-      if (budgetExhausted && !extensionBoolean(entry, 'ignore_budget')) break;
-      if (scanState === 'recursion' && extensionBoolean(entry, 'exclude_recursion')) continue;
-      const delayed = extensionValue(entry, 'delay_until_recursion');
+      if (budgetExhausted && !entryBoolean(entry, 'ignoreBudget', 'ignore_budget')) break;
+      if (scanState === 'recursion' && entryBoolean(entry, 'excludeRecursion', 'exclude_recursion')) continue;
+      const delayed = entryValue(entry, 'delayUntilRecursion', 'delay_until_recursion');
       if (scanState === 'initial' && delayed) continue;
       const text = scanTextFor(entry);
       const primary = entry.constant === true || entry.keys.some(item => item && matchesKey(text, item, entry, options));
       if (!primary || (!entry.constant && !secondaryMatches(entry, text, options))) continue;
-      if (addEntry(entry, sourceIndex, index)) newlyActivated.push(candidate);
+      if (!passesProbability(entry, key)) continue;
+      candidates.push({ ...candidate, key });
     }
-    if (!recursive || budgetExhausted || !newlyActivated.some(({ entry }) => !extensionBoolean(entry, 'prevent_recursion'))) break;
+    const newlyActivated: typeof candidates = [];
+    for (const candidate of chooseGroupWinner(candidates)) if (addEntry(candidate.entry, candidate.sourceIndex, candidate.index)) newlyActivated.push(candidate);
+    if (minActivations > matched.size && minActivationSkew < minActivationsDepthMax && !newlyActivated.length) {
+      minActivationSkew += 1;
+      continue;
+    }
+    if (!recursive || budgetExhausted || !newlyActivated.some(({ entry }) => !entryBoolean(entry, 'preventRecursion', 'prevent_recursion'))) break;
     scanState = 'recursion';
   }
 
