@@ -162,6 +162,8 @@ function FieldHint({ field, description }: { field: string; description: string 
 }
 
 export default function CharacterCardPage() {
+  const [tourOpen, setTourOpen] = useState(() => localStorage.getItem('atelier-character-tour-pending') === 'true');
+  const [tourStep, setTourStep] = useState(0);
   const [workspace, setWorkspace] = useState<CharacterWorkspace>(() => {
     try {
       const restored = restoreWorkspace(JSON.parse(localStorage.getItem('atelier-character-workspace') || ''));
@@ -215,8 +217,18 @@ export default function CharacterCardPage() {
   const regexFileRef = useRef<HTMLInputElement>(null);
   const greetingTouchStart = useRef<{ x: number; y: number } | null>(null);
   const [draggingGreetingId, setDraggingGreetingId] = useState<string | null>(null);
+  const tourSteps = [
+    { eyebrow: '01 / CHARACTER LIBRARY', title: '先从角色草稿开始', text: '左侧可以新建、复制和切换角色。每个角色都会独立保存自己的基础信息、开场白、正则和角色书。', section: 'basic' as const },
+    { eyebrow: '02 / CARD DEFINITION', title: '完善角色基础信息', text: '基本信息是角色卡的核心：角色名、描述、性格和场景会随卡片进入 SillyTavern。鼠标放在字段旁的说明图标上，可以查看字段含义。', section: 'basic' as const },
+    { eyebrow: '03 / OPENING GREETINGS', title: '编写并排列开场白', text: '介绍页对应 first_mes，其余内容会按顺序写入 alternate_greetings。默认 0 号开场白是介绍页，不会占用额外开场白序号。', section: 'greetings' as const },
+    { eyebrow: '04 / REGEX WORKBENCH', title: '检查正则渲染效果', text: '在开场白页面打开「正则工作台」，可以编辑角色专属正则，并即时查看替换后的显示效果。', section: 'greetings' as const },
+    { eyebrow: '05 / CHARACTER BOOK', title: '为角色绑定角色书', text: '角色书会跟随这张角色卡导出，适合保存只属于这个角色的背景设定、关系信息和补充规则。', section: 'book' as const },
+  ];
   const activeDraft = workspace.characters.find(character => character.id === workspace.activeId) ?? workspace.characters[0];
   const card = activeDraft.card;
+  const currentTour = tourSteps[tourStep];
+  const finishTour = () => { localStorage.setItem('atelier-character-tour-seen', 'true'); localStorage.removeItem('atelier-character-tour-pending'); setTourOpen(false); };
+  const advanceTour = () => { if (tourStep >= tourSteps.length - 1) finishTour(); else { const next = tourSteps[tourStep + 1]; setTourStep(value => value + 1); setSection(next.section); } };
   const greetings = activeDraft.greetings;
   const current = greetings.find(item => item.id === selected) ?? greetings[0];
   const currentGreetingRenderEnabled = Boolean(greetingRenderEnabled[current.id]);
@@ -945,7 +957,7 @@ export default function CharacterCardPage() {
     <div className="glow glow-a"/><div className="glow glow-b"/><div className="grain"/>
     <header className="topbar card-topbar">
       <div className="brand"><button className="brand-mark back-mark" onClick={() => { window.location.hash = ''; }} aria-label="返回预设编辑器"><ArrowLeft size={18}/></button><div><div className="brand-name">CARD ATELIER <span>✳</span></div><div className="brand-sub">角色卡工坊 <i>·</i> {card.data.name}</div></div></div>
-      <div className="top-actions"><span className="workspace-badge"><span className="status-orb"/> 草稿自动保存</span><button className="button subtle" onClick={() => fileRef.current?.click()}><FileUp size={16}/> 导入角色卡</button><button className="button subtle" onClick={() => pngRef.current?.click()}><FileUp size={16}/> 选择 PNG 底图</button><button className="button primary" onClick={exportFiles}><FileDown size={16}/> 导出联动包</button><input ref={fileRef} type="file" accept="application/json,.json,image/png,.png" hidden onChange={event => importCard(event.target.files?.[0])}/><input ref={pngRef} type="file" accept="image/png" hidden onChange={event => setPngBaseName(event.target.files?.[0]?.name ?? '')}/></div>
+      <div className="top-actions"><span className="workspace-badge"><span className="status-orb"/> 草稿自动保存</span><button className="button subtle" onClick={() => { setTourStep(0); setSection('basic'); setTourOpen(true); }}><Info size={15}/> 新手引导</button><button className="button subtle" onClick={() => fileRef.current?.click()}><FileUp size={16}/> 导入角色卡</button><button className="button subtle" onClick={() => pngRef.current?.click()}><FileUp size={16}/> 选择 PNG 底图</button><button className="button primary" onClick={exportFiles}><FileDown size={16}/> 导出联动包</button><input ref={fileRef} type="file" accept="application/json,.json,image/png,.png" hidden onChange={event => importCard(event.target.files?.[0])}/><input ref={pngRef} type="file" accept="image/png" hidden onChange={event => setPngBaseName(event.target.files?.[0]?.name ?? '')}/></div>
     </header>
     <div className="berry-decoration card-decoration" aria-hidden="true"><img src={`${import.meta.env.BASE_URL}xray-berry.svg`} alt=""/><span>CHARACTER / GREETINGS / LINK</span></div>
     <main className="card-workspace">
@@ -1073,6 +1085,14 @@ export default function CharacterCardPage() {
     </div>}
     {regexTestExpanded && <div className="card-modal-backdrop regex-test-modal-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setRegexTestExpanded(false); }}><section className="card-modal regex-test-modal" role="dialog" aria-modal="true" aria-labelledby="regex-test-modal-title"><header><div><span className="eyebrow">REGEX TEST INPUT</span><h2 id="regex-test-modal-title">放大编辑测试输入</h2></div><button className="icon-button" aria-label="关闭测试输入放大编辑" onClick={() => setRegexTestExpanded(false)}><X size={17}/></button></header><p className="modal-description">{regexTarget === 'opening' ? `这里编辑的内容会同步写回${current.id === 'intro' ? '角色卡的 first_mes' : '当前额外开场白'}。` : '这里编辑普通状态栏样例，不会写入角色卡正文。'}</p><textarea className="regex-test-expanded-input" autoFocus value={activeRegexInput} onChange={event => updateRegexTestInput(event.target.value)}/><footer><span>正则结果会在工作台实时更新。</span><button className="button primary" onClick={() => setRegexTestExpanded(false)}>完成</button></footer></section></div>}
     {confirmation && <div className="card-modal-backdrop confirm-modal-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) settleConfirmation(false); }}><section className={`card-modal confirm-modal ${confirmation.danger ? 'danger' : ''}`} role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title" aria-describedby="confirm-modal-message"><header><div className="confirm-modal-heading"><span className="confirm-modal-icon"><AlertTriangle size={18}/></span><div><span className="eyebrow">CONFIRM ACTION</span><h2 id="confirm-modal-title">{confirmation.title}</h2></div></div><button className="icon-button" aria-label="取消" onClick={() => settleConfirmation(false)}><X size={17}/></button></header><p id="confirm-modal-message">{confirmation.message}</p><footer><span>请确认后继续。</span><div className="confirm-modal-actions"><button className="button subtle" onClick={() => settleConfirmation(false)}>{confirmation.cancelLabel ?? '取消'}</button><button className={`button ${confirmation.danger ? 'danger-button' : 'primary'}`} onClick={() => settleConfirmation(true)}>{confirmation.confirmLabel ?? '确定'}</button></div></footer></section></div>}
+    {tourOpen && <div className="tour-backdrop" role="presentation">
+      <section className="tour-modal" role="dialog" aria-modal="true" aria-labelledby="character-tour-title">
+        <div className="tour-progress"><span>{currentTour.eyebrow}</span><span>{tourStep + 1} / {tourSteps.length}</span></div>
+        <div className="tour-icon"><Sparkles size={20}/></div><h2 id="character-tour-title">{currentTour.title}</h2><p>{currentTour.text}</p>
+        <div className="tour-dots">{tourSteps.map((step, index) => <button key={step.eyebrow} className={index === tourStep ? 'active' : ''} aria-label={`第 ${index + 1} 步`} onClick={() => { setTourStep(index); setSection(step.section); }}/>)}</div>
+        <footer><button className="text-action" onClick={finishTour}>跳过引导</button><div><button className="button subtle" disabled={tourStep === 0} onClick={() => { const previous = tourSteps[tourStep - 1]; setTourStep(value => value - 1); setSection(previous.section); }}>上一步</button><button className="button primary" onClick={advanceTour}>{tourStep === tourSteps.length - 1 ? '开始编辑' : '下一步'} <ChevronRight size={15}/></button></div></footer>
+      </section>
+    </div>}
     {notice && <div className="toast"><Check size={15}/>{notice}</div>}
   </div>;
 }

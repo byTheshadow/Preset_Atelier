@@ -792,10 +792,27 @@ function PresetPage() {
 
 export default function App() {
   const [route, setRoute] = useState<'preset' | 'card'>(() => window.location.hash === '#character-card' ? 'card' : 'preset');
+  const [welcomeOpen, setWelcomeOpen] = useState(() => localStorage.getItem('atelier-welcome-seen') !== 'true');
   useEffect(() => {
     const onHashChange = () => setRoute(window.location.hash === '#character-card' ? 'card' : 'preset');
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
-  return route === 'card' ? <CharacterCardPage/> : <PresetPage/>;
+  const enter = (destination: 'preset' | 'card') => {
+    localStorage.setItem('atelier-welcome-seen', 'true');
+    if (destination === 'card') localStorage.setItem('atelier-character-tour-pending', 'true');
+    setWelcomeOpen(false);
+    if (destination === 'card') window.location.hash = 'character-card';
+  };
+  return <>
+    {route === 'card' ? <CharacterCardPage/> : <PresetPage/>}
+    {welcomeOpen && route === 'preset' && <div className="welcome-backdrop" role="presentation">
+      <section className="welcome-modal" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
+        <div className="welcome-art"><div className="welcome-orb"><WandSparkles size={28}/></div><span>PRESET ATELIER</span><i>✳</i></div>
+        <div className="welcome-copy"><span className="eyebrow">WELCOME / SHADOW</span><h1 id="welcome-title">预设工坊 &amp; 角色卡编辑</h1><p className="welcome-byline">by shadow</p><p className="welcome-description">把提示词、角色设定、开场白和角色书，放进一个更容易理解、也更容易检查的工作台。</p></div>
+        <div className="welcome-choices"><button className="welcome-choice preset-choice" onClick={() => enter('preset')}><span className="welcome-choice-icon"><FileText size={20}/></span><span><strong>先编辑预设</strong><small>管理条目、变量、正则和请求预览</small></span><ChevronDown size={17} className="welcome-arrow"/></button><button className="welcome-choice card-choice" onClick={() => enter('card')}><span className="welcome-choice-icon"><WandSparkles size={20}/></span><span><strong>先编辑角色卡</strong><small>创建角色、编写开场白并绑定角色书</small></span><ChevronDown size={17} className="welcome-arrow"/></button></div>
+        <div className="welcome-footer"><button className="text-action" onClick={() => enter('preset')}>先看看工作台</button><span>之后可以在帮助入口重新查看引导</span></div>
+      </section>
+    </div>}
+  </>;
 }
