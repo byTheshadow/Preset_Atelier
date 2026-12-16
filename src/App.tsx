@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ChangeEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { ArrowDown, ArrowUp, Check, ChevronDown, CloudRain, Command, FileDown, FileUp, Grip, Plus, Search, ShieldCheck, Snowflake, Sun, Trash2, WandSparkles, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, ChevronDown, CloudRain, Command, FileDown, FileText, FileUp, Grip, Plus, Search, ShieldCheck, Snowflake, Sun, Trash2, WandSparkles, X } from 'lucide-react';
 import { DndContext, MeasuringStrategy, PointerSensor, closestCenter, pointerWithin, useSensor, useSensors, type CollisionDetection, type DragEndEvent, type DragMoveEvent, type DragOverEvent } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
