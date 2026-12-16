@@ -500,3 +500,10 @@ select option{background:#f9fcfa;color:#273e38}
 .greeting-render-toggle{background:var(--ink)!important;border-color:var(--ink)!important;color:var(--bg)!important;box-shadow:0 8px 18px -14px var(--ink)}
 .greeting-render-toggle:hover,.greeting-render-toggle.active{background:color-mix(in srgb,var(--ink) 88%,var(--accent))!important;border-color:var(--accent-bright)!important;color:#fff!important}
 .opening-workbench-button{height:34px;padding:0 11px;font-size:10px}
+.greeting-card{will-change:transform;transform-origin:center center}
+.greeting-card.is-dragging{animation:none!important;transition:none!important;cursor:grabbing}
+.greeting-card.slide-next{animation:greetingCardFromRight .38s var(--ease) both}
+.greeting-card.slide-previous{animation:greetingCardFromLeft .38s var(--ease) both}
+@keyframes greetingCardFromRight{from{opacity:.35;transform:translateX(34px) scale(.985)}to{opacity:1;transform:translateX(0) scale(1)}}
+@keyframes greetingCardFromLeft{from{opacity:.35;transform:translateX(-34px) scale(.985)}to{opacity:1;transform:translateX(0) scale(1)}}
+@media(prefers-reduced-motion:reduce){.greeting-card.slide-next,.greeting-card.slide-previous{animation:none}}
