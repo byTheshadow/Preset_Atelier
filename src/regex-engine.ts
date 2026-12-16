@@ -39,7 +39,7 @@ function escapeRegexMacro(value: string) {
 function expandMacros(value: string, context: RegexPreviewContext) {
   return value.replace(/\{\{([^{}]+)\}\}/gi, (_whole, rawName: string) => {
     const key = rawName.trim().split('::')[0].trim().toLowerCase();
-    return key in context ? context[key] : whole;
+    return key in context ? context[key] : _whole;
   });
 }
 

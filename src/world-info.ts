@@ -213,7 +213,7 @@ export function simulateWorldInfo(sources: WorldInfoSource[], input: string, opt
   const groupWeight = (entry: CharacterBookEntry) => Math.max(1, entryNumber(entry, 'groupWeight', 'group_weight') ?? 100);
   const groupOverride = (entry: CharacterBookEntry) => entryBoolean(entry, 'groupOverride', 'group_override') ?? false;
   const useGroupScoring = (entry: CharacterBookEntry) => entryBoolean(entry, 'useGroupScoring', 'use_group_scoring') ?? false;
-  const chooseGroupWinner = (candidates: Array<{ entry: CharacterBookEntry; sourceIndex: number; index: number; key: string }>) => {
+  const chooseGroupWinner = (candidates: Array<{ entry: CharacterBookEntry; source: WorldInfoSource; sourceIndex: number; index: number; key: string }>) => {
     const groups = new Map<string, typeof candidates>();
     candidates.forEach(candidate => {
       const group = groupName(candidate.entry);
