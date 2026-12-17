@@ -139,7 +139,15 @@ export function checkTavernHelperScript(script: TavernHelperScript): ScriptDiagn
     }
   }
 
-  const buttonNames = new Set(script.button.buttons.map(button => button.name));
+  const buttonNames = new Set<string>();
+  const duplicateButtonNames = new Set<string>();
+  script.button.buttons.forEach(button => {
+    const name = button.name.trim();
+    if (!name) diagnostics.push({ severity: 'error', message: '脚本按钮名称不能为空；酒馆助手需要用按钮名称生成对应事件。' });
+    if (buttonNames.has(name)) duplicateButtonNames.add(name);
+    buttonNames.add(name);
+  });
+  duplicateButtonNames.forEach(name => diagnostics.push({ severity: 'warning', message: `脚本按钮列表中有重复名称“${name}”；点击事件会对应同名事件，建议保持名称唯一。` }));
   const buttonPattern = /getButtonEvent\s*\(\s*(['"`])([^'"`]+)\1\s*\)/g;
   let buttonMatch: RegExpExecArray | null;
   while ((buttonMatch = buttonPattern.exec(script.content))) {
@@ -158,7 +166,9 @@ export function checkTavernHelperScript(script: TavernHelperScript): ScriptDiagn
   if (/\beval\s*\(|new\s+Function\s*\(/.test(script.content)) diagnostics.push({ severity: 'warning', message: '脚本使用了动态执行代码，酒馆中可能带来安全风险，也不利于兼容性排查。' });
   if (/\bimport\s+|\bexport\s+/.test(script.content)) diagnostics.push({ severity: 'warning', message: '检测到 import/export；编辑台不会把模块脚本当作普通脚本解析，请确认当前酒馆助手版本和脚本执行方式支持模块语法。' });
   if (/\bwindow\.parent\b|\btop\.location\b/.test(script.content)) diagnostics.push({ severity: 'warning', message: '脚本访问了 iframe 外层窗口，可能受浏览器同源策略或酒馆助手隔离环境影响。' });
-  if (!script.button.enabled && script.button.buttons.length) diagnostics.push({ severity: 'info', message: '脚本有按钮定义但按钮功能未启用。' });
+  if (!script.button.enabled && script.button.buttons.length) diagnostics.push({ severity: 'info', message: '脚本有按钮定义但按钮功能未启用；酒馆中不会显示这组按钮。' });
+  if (script.button.enabled && !script.button.buttons.some(button => button.visible && button.name.trim())) diagnostics.push({ severity: 'warning', message: '脚本按钮功能已启用，但没有可见且有名称的按钮；酒馆中不会显示可用按钮。' });
+  if (!script.button.enabled && /getButtonEvent\s*\(/.test(script.content)) diagnostics.push({ severity: 'warning', message: '脚本正在监听按钮事件，但按钮功能未启用；请开启按钮功能，或移除对应监听代码。' });
   return diagnostics;
 }
 

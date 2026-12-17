@@ -546,3 +546,4 @@ select option{background:#f9fcfa;color:#273e38}
 .script-create-button{justify-content:center;gap:8px;min-width:164px;color:#fff!important}.script-create-button-icon{display:grid;place-items:center;width:18px;height:18px;flex:none;color:#fff}.script-create-button-icon svg{display:block;color:currentColor;stroke:currentColor}
 .script-editor-shell{overflow:hidden}.script-editor-shell .tavern-script-workbench{flex:1;min-height:0;overflow:auto;padding-right:4px}
 .script-button-help{margin:0 0 10px;color:var(--muted);font-size:10px;line-height:1.65}.script-button-help code{color:var(--accent);font:10px ui-monospace,Consolas,monospace}
+.script-button-config>.script-enabled-toggle{display:flex;width:max-content}.script-button-config>.button{margin-top:10px}
