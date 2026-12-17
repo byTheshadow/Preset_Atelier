@@ -3,6 +3,73 @@ export type Prompt = { identifier: string; name: string; content?: string; role?
 export type OrderItem = { identifier: string; enabled: boolean; [key: string]: unknown };
 export type OrderGroup = { character_id: number; order: OrderItem[]; [key: string]: unknown };
 export type Preset = { prompts: Prompt[]; prompt_order: OrderGroup[]; [key: string]: unknown };
+/** SillyTavern stores preset-scoped regex scripts at extensions.regex_scripts. */
+export type PresetRegexScript = {
+  id: string;
+  scriptName: string;
+  findRegex: string;
+  replaceString: string;
+  trimStrings: string[];
+  placement: number[];
+  disabled: boolean;
+  markdownOnly: boolean;
+  promptOnly: boolean;
+  runOnEdit: boolean;
+  substituteRegex: 0 | 1 | 2;
+  minDepth: number;
+  maxDepth: number;
+  [key: string]: unknown;
+};
+
+export function presetRegexScripts(preset: Preset): PresetRegexScript[] {
+  const extensions = preset.extensions;
+  if (!extensions || typeof extensions !== 'object' || Array.isArray(extensions)) return [];
+  const scripts = (extensions as Record<string, unknown>).regex_scripts;
+  return Array.isArray(scripts) ? scripts.filter(item => item && typeof item === 'object') as PresetRegexScript[] : [];
+}
+
+export function withPresetRegexScripts(preset: Preset, scripts: PresetRegexScript[]): Preset {
+  const extensions = preset.extensions && typeof preset.extensions === 'object' && !Array.isArray(preset.extensions)
+    ? preset.extensions as Record<string, unknown>
+    : {};
+  return { ...preset, extensions: { ...extensions, regex_scripts: scripts } };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** Accepts ST single-script exports, arrays, and bulk/export wrapper objects. */
+export function parseRegexScripts(input: unknown): PresetRegexScript[] {
+  const root = isRecord(input) ? input : null;
+  const extensions = root && isRecord(root.extensions) ? root.extensions : null;
+  const candidates = Array.isArray(input)
+    ? input
+    : Array.isArray(root?.regex_scripts)
+      ? root.regex_scripts
+      : Array.isArray(extensions?.regex_scripts)
+        ? extensions.regex_scripts
+        : root
+          ? [root]
+          : [];
+  return candidates
+    .filter(isRecord)
+    .filter(item => typeof item.findRegex === 'string' && typeof item.replaceString === 'string')
+    .map((item, index) => ({
+      ...structuredClone(item),
+      id: typeof item.id === 'string' && item.id ? item.id : `atelier-imported-regex-${crypto.randomUUID?.() ?? `${Date.now()}-${index}`}`,
+      scriptName: typeof item.scriptName === 'string' && item.scriptName ? item.scriptName : `导入正则 ${index + 1}`,
+      trimStrings: Array.isArray(item.trimStrings) ? item.trimStrings.map(String) : [],
+      placement: Array.isArray(item.placement) ? item.placement.map(Number).filter(Number.isFinite) : [2],
+      disabled: Boolean(item.disabled),
+      markdownOnly: Boolean(item.markdownOnly),
+      promptOnly: Boolean(item.promptOnly),
+      runOnEdit: Boolean(item.runOnEdit),
+      substituteRegex: item.substituteRegex === 1 || item.substituteRegex === 2 ? item.substituteRegex : 0,
+      minDepth: typeof item.minDepth === 'number' ? item.minDepth : -1,
+      maxDepth: typeof item.maxDepth === 'number' ? item.maxDepth : -1,
+    })) as PresetRegexScript[];
+}
 
 export function parsePreset(input: unknown): Preset {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('文件内容不是 JSON 对象');
