@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type TouchEvent } from 'react';
-import { AlertTriangle, ArrowDown, ArrowLeft, ArrowUp, BookOpen, Check, ChevronRight, FileDown, FileUp, FileText, Info, Link2, Maximize2, Minimize2, Monitor, Plus, Settings2, Smartphone, Sparkles, Trash2, WandSparkles, X } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowLeft, ArrowUp, BookOpen, Check, ChevronRight, Code2, FileDown, FileUp, FileText, Info, Link2, Maximize2, Minimize2, Monitor, Plus, Settings2, Smartphone, Sparkles, Trash2, WandSparkles, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { cardForExport, draftFromCard, normalizeCharacterCard, restoreWorkspace, starterWorkspace, type CharacterBook, type CharacterBookEntry, type CharacterDraft, type CharacterWorkspace, type GreetingEditorData, type JsonValue } from './character-card';
 import { simulateWorldInfo, splitSimulationMessages } from './world-info';
 import { runRegexPreview } from './regex-engine';
+import TavernHelperScriptPanel from './TavernHelperScriptPanel';
+import { getCharacterScripts, scriptCount, withCharacterScripts, type TavernHelperScriptTree } from './tavern-helper';
 
 type CharacterTextField = 'name' | 'description' | 'personality' | 'scenario' | 'first_mes' | 'mes_example' | 'creator_notes' | 'system_prompt' | 'post_history_instructions' | 'creator' | 'character_version';
 type RegexScriptRecord = Record<string, JsonValue>;
@@ -172,7 +174,7 @@ export default function CharacterCardPage() {
     return starterWorkspace();
   });
   const [selected, setSelected] = useState('intro');
-  const [section, setSection] = useState<'basic' | 'greetings' | 'advanced' | 'book'>('basic');
+  const [section, setSection] = useState<'basic' | 'greetings' | 'advanced' | 'book' | 'scripts'>('basic');
   const [selectedEntry, setSelectedEntry] = useState(0);
   const [selectedBookEntries, setSelectedBookEntries] = useState<number[]>([]);
   const [editingTagIndex, setEditingTagIndex] = useState<number | null>(null);
@@ -236,6 +238,7 @@ export default function CharacterCardPage() {
   const alternateCount = greetings.filter(item => item.id !== 'intro').length;
   const book = card.data.character_book;
   const entries = book?.entries ?? [];
+  const characterScripts = useMemo(() => getCharacterScripts(card.data), [card.data]);
   const entry = entries[selectedEntry];
   const bookSimulation = useMemo(() => book ? simulateWorldInfo([{ kind: 'character', book }], bookTestInput, {
     chat: splitSimulationMessages(bookTestInput),
@@ -515,6 +518,7 @@ export default function CharacterCardPage() {
 
   const updateDraft = (updater: (draft: CharacterDraft) => CharacterDraft) => setWorkspace(currentWorkspace => ({ ...currentWorkspace, characters: currentWorkspace.characters.map(draft => draft.id === activeDraft.id ? updater(draft) : draft) }));
   const updateCard = (key: CharacterTextField, value: string) => updateDraft(draft => ({ ...draft, card: { ...draft.card, data: { ...draft.card.data, [key]: value } } }));
+  const updateCharacterScripts = (scripts: TavernHelperScriptTree[]) => updateDraft(draft => ({ ...draft, card: { ...draft.card, data: withCharacterScripts(draft.card.data, scripts) } }));
   const updateGreeting = (key: keyof GreetingEditorData, value: string) => updateDraft(draft => ({ ...draft, greetings: draft.greetings.map(item => item.id === selected ? { ...item, [key]: value } : item) }));
   const normalizeTag = (value: string) => value.trim().replace(/^#+/, '');
   const addTag = (value: string) => {
@@ -970,13 +974,14 @@ export default function CharacterCardPage() {
         <button className={`card-nav ${section === 'greetings' ? 'active' : ''}`} onClick={() => setSection('greetings')}><span className="nav-icon"><Sparkles size={16}/></span> 开场白 <small>{alternateCount}</small></button>
         <button className={`card-nav ${section === 'advanced' ? 'active' : ''}`} title="角色级提示词覆盖、示例对话与作者备注" onClick={() => setSection('advanced')}><span className="nav-icon"><Settings2 size={16}/></span> 高级定义 <small>说明</small></button>
         <button className={`card-nav ${section === 'book' ? 'active' : ''}`} onClick={() => { setSection('book'); setSelectedEntry(0); }}><span className="nav-icon"><BookOpen size={16}/></span> 角色书 <small>{book?.entries.length ?? 0}</small></button>
+        <button className={`card-nav ${section === 'scripts' ? 'active' : ''}`} onClick={() => setSection('scripts')}><span className="nav-icon"><Code2 size={16}/></span> 酒馆助手脚本 <small>{scriptCount(characterScripts)}</small></button>
         <button className="card-nav delete-character" onClick={deleteCharacter}><span className="nav-icon"><Trash2 size={16}/></span> 删除当前角色</button>
         <div className="sidebar-spacer"/>
-        <div className="export-check"><span className="eyebrow">EXPORT READINESS</span><div><Check size={15}/> 角色卡字段完整</div><div><Check size={15}/> {alternateCount} 条开场白已绑定</div><div><Check size={15}/> Tavern Helper 脚本随卡导出</div><div className={pngBaseName ? '' : 'muted-check'}>{pngBaseName ? <><Check size={15}/> PNG 底图：{pngBaseName}</> : '○ 选择 PNG 底图后可封装角色卡'}</div><div><Check size={15}/> {scopedRegexScripts.length} 条角色专属正则已保存</div></div>
+        <div className="export-check"><span className="eyebrow">EXPORT READINESS</span><div><Check size={15}/> 角色卡字段完整</div><div><Check size={15}/> {alternateCount} 条开场白已绑定</div><div><Check size={15}/> {scriptCount(characterScripts)} 个 Tavern Helper 脚本随卡导出</div><div className={pngBaseName ? '' : 'muted-check'}>{pngBaseName ? <><Check size={15}/> PNG 底图：{pngBaseName}</> : '○ 选择 PNG 底图后可封装角色卡'}</div><div><Check size={15}/> {scopedRegexScripts.length} 条角色专属正则已保存</div></div>
       </aside>
 
-      <section className={`panel card-editor-panel ${section === 'book' ? 'book-editor-panel' : ''}`}>
-        <div className="card-editor-heading"><div><span className="eyebrow">CARD DEFINITION / {card.spec === 'chara_card_v3' ? 'V3' : 'V2'}</span><h2>{section === 'basic' ? '角色卡信息' : section === 'greetings' ? '开场白浏览器' : section === 'advanced' ? '高级定义' : '角色书设置'}</h2><p>{section === 'basic' ? `这些内容会随 ${card.spec === 'chara_card_v3' ? 'V3' : 'V2'} 角色卡一起进入 SillyTavern。` : section === 'greetings' ? '介绍页固定对应 first_mes；其余卡片按顺序写入 alternate_greetings。' : section === 'advanced' ? '悬停字段名称可查看用途。V3 专属字段会原样保留；提示词覆盖是否生效也取决于 SillyTavern 的偏好设置。' : '角色书随角色卡导出；条目和扩展数据会保留在 character_book 中。'}</p></div><div className="definition-chip"><span className="status-orb"/> 已同步</div></div>
+      <section className={`panel card-editor-panel ${section === 'book' ? 'book-editor-panel' : ''} ${section === 'scripts' ? 'script-editor-shell' : ''}`}>
+        <div className="card-editor-heading"><div><span className="eyebrow">{section === 'scripts' ? 'TAVERN HELPER / CHARACTER CARD' : `CARD DEFINITION / ${card.spec === 'chara_card_v3' ? 'V3' : 'V2'}`}</span><h2>{section === 'basic' ? '角色卡信息' : section === 'greetings' ? '开场白浏览器' : section === 'advanced' ? '高级定义' : section === 'scripts' ? '酒馆助手脚本' : '角色书设置'}</h2><p>{section === 'basic' ? `这些内容会随 ${card.spec === 'chara_card_v3' ? 'V3' : 'V2'} 角色卡一起进入 SillyTavern。` : section === 'greetings' ? '介绍页固定对应 first_mes；其余卡片按顺序写入 alternate_greetings。' : section === 'advanced' ? '悬停字段名称可查看用途。V3 专属字段会原样保留；提示词覆盖是否生效也取决于 SillyTavern 的偏好设置。' : section === 'scripts' ? '只编辑当前角色卡内的酒馆助手脚本；保存后会随角色卡导出，并按官方 iframe 运行模型进行静态兼容性核对。' : '角色书随角色卡导出；条目和扩展数据会保留在 character_book 中。'}</p></div><div className="definition-chip"><span className="status-orb"/> 已同步</div></div>
         {section === 'basic' ? <div className="card-fields">
            <label className="field-wide">角色名 <span className="field-key">name</span><input value={card.data.name} onChange={event => updateCard('name', event.target.value)}/></label>{card.spec === 'chara_card_v3' && <><label className="field-wide">酒馆内称呼 <span className="field-key">nickname</span><FieldHint field="nickname" description="V3 中用于提示词里的角色称呼；留空时 SillyTavern 回退到 name。"/><input value={card.data.nickname ?? ''} onChange={event => updateDraft(draft => ({ ...draft, card: { ...draft.card, data: { ...draft.card.data, nickname: event.target.value } } }))} placeholder="留空时使用角色名"/></label><label className="field-wide">来源链接 <span className="field-key">source</span><FieldHint field="source" description="V3 的来源字符串数组；只记录来源，不会自动下载或上传外部资源。"/><input value={(card.data.source ?? []).join(', ')} onChange={event => updateDraft(draft => ({ ...draft, card: { ...draft.card, data: { ...draft.card.data, source: parseStringList(event.target.value) } } }))} placeholder="多个来源用逗号分隔"/></label></>}
           <label>创建者 <span className="field-key">creator</span><input value={card.data.creator} onChange={event => updateCard('creator', event.target.value)}/></label><label>角色版本 <span className="field-key">character_version</span><input value={card.data.character_version} onChange={event => updateCard('character_version', event.target.value)}/></label>
@@ -1002,7 +1007,7 @@ export default function CharacterCardPage() {
           <label className="field-wide"><span className="field-caption">创建者备注 <FieldHint field="creator_notes" description="写给角色卡使用者看的说明，不参与提示词构建。SillyTavern 的创建者备注区域支持 Markdown 和 HTML。"/></span><textarea value={card.data.creator_notes} onChange={event => updateCard('creator_notes', event.target.value)} placeholder="写给下载或使用这张卡的人。"/></label>
            <label className="field-wide"><span className="field-caption">示例对话 <FieldHint field="mes_example" description="展示角色的说话方式。多组示例用 <START> 分隔；酒馆会在上下文有空间时加入示例。"/></span><textarea value={card.data.mes_example} onChange={event => updateCard('mes_example', event.target.value)} placeholder="使用 <START> 分隔示例对话。"/></label>
            {card.spec === 'chara_card_v3' && <><div className="field-group-title field-wide"><strong>V3 扩展字段</strong><span>这些字段会进入 ccv3；V2 回退块会自动移除 V3 专属字段。</span></div><label className="field-wide"><span className="field-caption">群聊专属开场白 <FieldHint field="group_only_greetings" description="只在群聊场景可用的 V3 开场白数组；每段用单独的分隔线编辑。"/></span><textarea value={(card.data.group_only_greetings ?? []).join('\n\n---\n\n')} onChange={event => updateDraft(draft => ({ ...draft, card: { ...draft.card, data: { ...draft.card.data, group_only_greetings: event.target.value.split(/\n\s*---\s*\n/).map(item => item.trim()).filter(Boolean) } } }))} placeholder="每段群聊开场白之间使用 --- 分隔。"/></label><label className="field-wide"><span className="field-caption">多语言创建者备注 <FieldHint field="creator_notes_multilingual" description="V3 的语言代码到创建者备注映射，例如 {&quot;zh-CN&quot;:&quot;中文说明&quot;,&quot;en&quot;:&quot;English notes&quot;}。"/></span><textarea className="json-field" spellCheck={false} value={v3NotesText} onChange={event => setV3NotesText(event.target.value)} onBlur={saveV3Notes}/></label><label className="field-wide"><span className="field-caption">V3 资产引用 <FieldHint field="assets" description="保留 V3 的资产描述和 URI；当前工作台不上传或内嵌二进制资源，只保证 JSON/PNG 元数据不丢失。"/></span><textarea className="json-field" spellCheck={false} value={v3AssetsText} onChange={event => setV3AssetsText(event.target.value)} onBlur={saveV3Assets}/></label>{extensionError && <p className="extension-error field-wide" role="status">{extensionError}</p>}</>}
-        </div> : <>
+        </div> : section === 'scripts' ? <TavernHelperScriptPanel scripts={characterScripts} onChange={updateCharacterScripts}/> : <>
           {!book && <div className="book-empty"><span>这张角色卡还没有嵌入角色书。</span><button className="button primary" onClick={ensureBook}>创建角色书</button></div>}
           {book && <div className="card-fields book-fields">
             <label className="field-wide">角色书名称 <span className="field-key">name</span><input value={book.name ?? ''} onChange={event => updateBook(current => ({ ...current, name: event.target.value }))}/></label>
