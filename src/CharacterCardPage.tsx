@@ -1029,7 +1029,7 @@ export default function CharacterCardPage() {
           </section>}
           {book && <div className="book-entry-strip"><div><strong>条目</strong><small>{entries.length} 条</small></div><button className="icon-button add" onClick={addBookEntry} title="新增条目"><Plus size={16}/></button></div>}
         </>}
-         <div className="card-editor-footer"><span><span className="save-dot"/> 所有字段会保留未知扩展数据</span><span>{card.spec === 'chara_card_v3' ? 'V3 CHARACTER CARD' : 'V2 CHARACTER CARD'}</span></div>
+         {section !== 'scripts' && <div className="card-editor-footer"><span><span className="save-dot"/> 所有字段会保留未知扩展数据</span><span>{card.spec === 'chara_card_v3' ? 'V3 CHARACTER CARD' : 'V2 CHARACTER CARD'}</span></div>}
       </section>
 
       {section === 'book' ? <aside className="panel greeting-panel book-entry-panel">
