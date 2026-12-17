@@ -547,3 +547,4 @@ select option{background:#f9fcfa;color:#273e38}
 .script-editor-shell{overflow:hidden}.script-editor-shell .tavern-script-workbench{flex:1;min-height:0;overflow:auto;padding-right:4px}
 .script-button-help{margin:0 0 10px;color:var(--muted);font-size:10px;line-height:1.65}.script-button-help code{color:var(--accent);font:10px ui-monospace,Consolas,monospace}
 .script-button-config>.script-enabled-toggle{display:flex;width:max-content}.script-button-config>.button{margin-top:10px}
+.script-card-workspace{height:auto;min-height:calc(100vh - 138px);align-items:start;padding-bottom:30px}.script-card-workspace .script-editor-shell,.script-card-workspace .script-editor-panel,.script-card-workspace .tavern-script-workbench{overflow:visible}.script-card-workspace .tavern-script-workbench{flex:none}.script-card-workspace .script-workbench-grid{min-height:0}
