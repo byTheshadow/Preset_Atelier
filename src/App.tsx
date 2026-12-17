@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ChangeEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ChangeEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { ArrowDown, ArrowUp, Check, ChevronDown, CloudRain, Command, FileDown, FileText, FileUp, Grip, Plus, Search, ShieldCheck, Snowflake, Sun, Trash2, WandSparkles, X } from 'lucide-react';
 import { DndContext, MeasuringStrategy, PointerSensor, closestCenter, pointerWithin, useSensor, useSensors, type CollisionDetection, type DragEndEvent, type DragMoveEvent, type DragOverEvent } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
@@ -393,6 +393,20 @@ function SortablePromptRow({ id, index, name, role, contentLength, marker, enabl
   </div>;
 }
 
+function RegexLibraryPanel({ scripts, selectedId, floating = false, onLoad, onDelete, onClose }: {
+  scripts: PresetRegexScript[]; selectedId: string | null; floating?: boolean;
+  onLoad: (script: PresetRegexScript) => void; onDelete: (id: string) => void; onClose?: () => void;
+}) {
+  return <div className={floating ? 'regex-library-floating-inner' : 'regex-library-sidebar-inner'}>
+    <div className="regex-library-heading"><div><span className="eyebrow">PRESET REGEX</span><h2>绑定正则 <span className="count">{scripts.length}</span></h2></div>{onClose && <button type="button" className="icon-button" title="关闭浮动面板" onClick={onClose}><X size={15}/></button>}</div>
+    <p className="regex-library-note">从左侧选择脚本，中间查看渲染结果。</p>
+    <div className="regex-library-list">{scripts.map(script => <article className={`regex-library-item ${selectedId === script.id ? 'selected' : ''}`} key={script.id}>
+      <button type="button" className="regex-library-select" onClick={() => onLoad(script)}><span className="binding-dot"/><span><b>{script.scriptName || '未命名正则'}</b><small>{script.findRegex || '空匹配'} · {(script.placement ?? []).map(code => REGEX_PLACEMENT_LABELS[code] ?? `Placement ${code}`).join(' / ') || '未设置作用范围'}</small></span></button>
+      <button type="button" className="regex-library-delete" title="删除此正则" onClick={() => onDelete(script.id)}><Trash2 size={13}/></button>
+    </article>)}{!scripts.length && <div className="empty-list">当前预设还没有绑定正则</div>}</div>
+  </div>;
+}
+
 function PresetPage() {
   const [preset, setPreset] = useState<Preset>(() => {
     try { const raw = localStorage.getItem('atelier-preset'); return raw ? parsePreset(JSON.parse(raw)) : starterPreset(); }
@@ -413,6 +427,9 @@ function PresetPage() {
   const [regexTrim, setRegexTrim] = useState('');
   const [regexMacroMode, setRegexMacroMode] = useState<'none' | 'raw' | 'escaped'>('none');
   const [regexPlacement, setRegexPlacement] = useState('response');
+  const [selectedRegexId, setSelectedRegexId] = useState<string | null>(null);
+  const [regexPanelPosition, setRegexPanelPosition] = useState({ x: 360, y: 118 });
+  const regexPanelDrag = useRef<{ offsetX: number; offsetY: number } | null>(null);
   const [variableSourceFilter, setVariableSourceFilter] = useState('all');
   const [variableOperationFilter, setVariableOperationFilter] = useState('all');
   const [variableScopeFilter, setVariableScopeFilter] = useState('all');
@@ -731,14 +748,17 @@ function PresetPage() {
   });
   const bindCurrentRegex = () => {
     const script = buildCurrentRegexScript();
+    setSelectedRegexId(script.id);
     setPreset(current => withPresetRegexScripts(current, [...presetRegexScripts(current).filter(item => item.id !== script.id), script]));
     notify(currentBoundRegex ? '已更新当前预设中的绑定正则' : '已绑定到当前预设');
   };
   const unbindRegex = (id: string) => {
+    if (selectedRegexId === id) setSelectedRegexId(null);
     setPreset(current => withPresetRegexScripts(current, presetRegexScripts(current).filter(item => item.id !== id)));
     notify('已从当前预设解绑正则');
   };
   const loadRegexScript = (script: PresetRegexScript) => {
+    setSelectedRegexId(script.id);
     setRegexName(script.scriptName || '导入正则');
     setRegexFind(script.findRegex ?? '');
     setRegexReplace(script.replaceString ?? '');
@@ -749,6 +769,23 @@ function PresetPage() {
     setTab('正则');
     notify(`已载入「${script.scriptName || '未命名正则'}」预览`);
   };
+  const startRegexPanelDrag = (event: ReactPointerEvent<HTMLElement>) => {
+    const panel = event.currentTarget.parentElement;
+    if (!panel) return;
+    const rect = panel.getBoundingClientRect();
+    regexPanelDrag.current = { offsetX: event.clientX - rect.left, offsetY: event.clientY - rect.top };
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  };
+  useEffect(() => {
+    const move = (event: PointerEvent) => {
+      if (!regexPanelDrag.current) return;
+      const { offsetX, offsetY } = regexPanelDrag.current;
+      setRegexPanelPosition({ x: Math.max(12, Math.min(window.innerWidth - 300, event.clientX - offsetX)), y: Math.max(70, Math.min(window.innerHeight - 180, event.clientY - offsetY)) });
+    };
+    const end = () => { regexPanelDrag.current = null; };
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', end);
+    return () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', end); };
+  }, []);
   const importRegexFiles = async (files?: FileList | File[]) => {
     if (!files?.length) return;
     try {
@@ -813,7 +850,8 @@ function PresetPage() {
     </header>
     <div className={`berry-decoration motif-${theme}`} aria-hidden="true"><img src={`${import.meta.env.BASE_URL}${MOTIF_SRC[theme] ?? MOTIF_SRC.island}`} alt=""/><span>Feeling the beauty of objects</span></div>
     <main className="workspace">
-      <aside className="panel sidebar">
+      <aside className={`panel sidebar ${tab === '正则' ? 'regex-sidebar-mode' : ''}`}>
+        <div className="regex-sidebar-content"><RegexLibraryPanel scripts={boundRegexScripts} selectedId={selectedRegexId} onLoad={loadRegexScript} onDelete={unbindRegex}/></div>
         <div className="panel-heading"><div><span className="eyebrow">PROMPT ORDER</span><h2>条目 <span className="count">{ordered.length}</span></h2></div><button className="icon-button add" title="新建条目" onClick={() => setModal(true)}><Plus size={18}/></button></div>
         <label className="searchbox"><Search size={15}/><input id="global-search" value={query} onChange={e => setQuery(e.target.value)} placeholder="搜索条目与正文…"/><kbd><Command size={10}/> K</kbd></label>
         <div className="list-caption"><span>当前顺序</span><span>{enabledCount} 已启用</span></div>
@@ -839,7 +877,7 @@ function PresetPage() {
       <aside className="panel tools-panel">
         <details className="generation-settings preset-settings" open><summary>预设参数 <span>作用于整个预设</span></summary><p className="settings-hint">这些字段属于当前 Chat Completion preset，不属于某一条提示词。</p><div className="parameter-grid">{PARAMS.map(param=>{const location=parameterLocation(preset,param.keys);const current=location.scope==='oai_settings'?(preset.oai_settings as Record<string,unknown>)[location.key]:preset[location.key];return <label key={param.label}>{param.label}<input type="number" step={param.step} value={Number(current ?? param.fallback)} onChange={e=>changeParameter(param, Number(e.target.value))}/></label>})}</div></details>
         <div className="tabs">{['统计','检查','搜索','变量','正则','预览'].map(t => <button key={t} className={tab===t?'selected':''} onClick={()=>setTab(t)}>{t}</button>)}</div>
-        {tab === '正则' && <div className="tool-content regex-tool"><span className="eyebrow">REGEX BEAUTIFY PREVIEW</span><h3>正则与替换预览</h3><p className="muted">按 SillyTavern 的 Find Regex、Replace With、Trim Out 逻辑即时测试。HTML 预览经过安全过滤，仅用于本地查看。</p><div className="regex-editor-grid"><label>测试输入<textarea value={regexInput} onChange={e=>setRegexInput(e.target.value)} rows={5}/></label><div><label>Find Regex<input value={regexFind} onChange={e=>setRegexFind(e.target.value)} placeholder="例如 /\\*\\*(.*?)\\*\\*/g"/></label><label>Replace With<textarea value={regexReplace} onChange={e=>setRegexReplace(e.target.value)} rows={3} placeholder="支持 {{match}}、$1、$2…"/></label><label>Trim Out<textarea value={regexTrim} onChange={e=>setRegexTrim(e.target.value)} rows={2} placeholder="每行一个要先移除的片段"/></label></div></div><div className="regex-options"><CustomSelect ariaLabel="宏处理方式" value={regexMacroMode} options={[{value:'none',label:'宏：不替换'},{value:'raw',label:'宏：原始值'},{value:'escaped',label:'宏：正则转义'}]} onChange={value=>setRegexMacroMode(value as 'none'|'raw'|'escaped')}/><CustomSelect ariaLabel="作用范围模拟" value={regexPlacement} options={[{value:'user',label:'User Input'},{value:'response',label:'AI Response'},{value:'slash',label:'Slash Commands'},{value:'world',label:'World Info'},{value:'reasoning',label:'Reasoning'}]} onChange={setRegexPlacement}/></div><div className={`regex-status ${regexPreview.error?'error':''}`}>{regexPreview.error || `${regexPreview.matchCount} 个匹配 · ${regexPreview.pattern || '等待输入'}`}<span>{regexPlacement === 'response' ? '预览 AI Response' : `预览 ${regexPlacement}`}</span></div><div className="regex-preview-grid"><section><div className="regex-preview-label">替换后的文本</div><pre className="regex-output">{regexPreview.output}</pre></section><section><div className="regex-preview-label">HTML 渲染结果</div><div className="regex-rendered" dangerouslySetInnerHTML={{__html:regexPreview.html}}/></section></div><section className="regex-binding-card"><div><span className="eyebrow">PRESET LINK</span><h4>绑定到当前预设</h4><p className="muted">绑定后会写入 <code>extensions.regex_scripts</code>，随预设 JSON 一起导出。</p></div><label className="regex-name-field">脚本名称<input value={regexName} onChange={e=>setRegexName(e.target.value)} /></label><div className="regex-binding-actions"><button type="button" className="button primary" onClick={bindCurrentRegex}>{currentBoundRegex ? '更新绑定' : '绑定正则'}</button>{currentBoundRegex && <button type="button" className="button subtle" onClick={()=>unbindRegex(currentBoundRegex.id)}>解绑当前</button>}<span className="binding-state">{currentBoundRegex ? `已绑定 · ${currentBoundRegex.placement?.map(code => REGEX_PLACEMENT_LABELS[code] ?? `Placement ${code}`).join(' / ')}` : '尚未绑定'}</span></div></section>{boundRegexScripts.length > 0 && <div className="bound-regex-list"><div className="regex-preview-label">当前预设中的绑定（{boundRegexScripts.length}）</div>{boundRegexScripts.map(script=><div className="bound-regex-row" title="双击查看渲染效果" onDoubleClick={()=>loadRegexScript(script)} key={script.id}><span className="binding-dot"/><div><b>{script.scriptName || '未命名正则'}</b><small>{script.findRegex} · {(script.placement ?? []).map(code => REGEX_PLACEMENT_LABELS[code] ?? `Placement ${code}`).join(' / ') || '未设置作用范围'}</small></div><button type="button" className="icon-button" title="解绑此正则" onClick={()=>unbindRegex(script.id)}><X size={14}/></button></div>)}</div>}</div>}
+        {tab === '正则' && <div className="tool-content regex-tool"><span className="eyebrow">REGEX BEAUTIFY PREVIEW</span><h3>正则与替换预览</h3><p className="muted">按 SillyTavern 的 Find Regex、Replace With、Trim Out 逻辑即时测试。HTML 预览经过安全过滤，仅用于本地查看。</p><div className="regex-editor-grid"><label>测试输入<textarea value={regexInput} onChange={e=>setRegexInput(e.target.value)} rows={5}/></label><div><label>Find Regex<input value={regexFind} onChange={e=>setRegexFind(e.target.value)} placeholder="例如 /\\*\\*(.*?)\\*\\*/g"/></label><label>Replace With<textarea value={regexReplace} onChange={e=>setRegexReplace(e.target.value)} rows={3} placeholder="支持 {{match}}、$1、$2…"/></label><label>Trim Out<textarea value={regexTrim} onChange={e=>setRegexTrim(e.target.value)} rows={2} placeholder="每行一个要先移除的片段"/></label></div></div><div className="regex-options"><CustomSelect ariaLabel="宏处理方式" value={regexMacroMode} options={[{value:'none',label:'宏：不替换'},{value:'raw',label:'宏：原始值'},{value:'escaped',label:'宏：正则转义'}]} onChange={value=>setRegexMacroMode(value as 'none'|'raw'|'escaped')}/><CustomSelect ariaLabel="作用范围模拟" value={regexPlacement} options={[{value:'user',label:'User Input'},{value:'response',label:'AI Response'},{value:'slash',label:'Slash Commands'},{value:'world',label:'World Info'},{value:'reasoning',label:'Reasoning'}]} onChange={setRegexPlacement}/></div><div className={`regex-status ${regexPreview.error?'error':''}`}>{regexPreview.error || `${regexPreview.matchCount} 个匹配 · ${regexPreview.pattern || '等待输入'}`}<span>{regexPlacement === 'response' ? '预览 AI Response' : `预览 ${regexPlacement}`}</span></div><div className="regex-preview-grid"><section><div className="regex-preview-label">替换后的文本</div><pre className="regex-output">{regexPreview.output}</pre></section><section><div className="regex-preview-label">HTML 渲染结果</div><div className="regex-rendered" dangerouslySetInnerHTML={{__html:regexPreview.html}}/></section></div><section className="regex-binding-card"><div><span className="eyebrow">PRESET LINK</span><h4>绑定到当前预设</h4><p className="muted">绑定后会写入 <code>extensions.regex_scripts</code>，随预设 JSON 一起导出。</p></div><label className="regex-name-field">脚本名称<input value={regexName} onChange={e=>setRegexName(e.target.value)} /></label><div className="regex-binding-actions"><button type="button" className="button primary" onClick={bindCurrentRegex}>{currentBoundRegex ? '更新绑定' : '绑定正则'}</button>{currentBoundRegex && <button type="button" className="button subtle" onClick={()=>unbindRegex(currentBoundRegex.id)}>解绑当前</button>}<span className="binding-state">{currentBoundRegex ? `已绑定 · ${currentBoundRegex.placement?.map(code => REGEX_PLACEMENT_LABELS[code] ?? `Placement ${code}`).join(' / ')}` : '尚未绑定'}</span></div></section></div>}
         {tab === '统计' && <div className="tool-content"><span className="eyebrow">WORKSPACE SNAPSHOT</span><div className="big-stat">{enabledCount}<small> / {ordered.length}</small></div><p className="muted">已启用条目</p><div className="stat-divider"/><div className="stat-line"><span>提示词总量</span><b>{preset.prompts.length}</b></div><div className="stat-line"><span>可编辑正文</span><b>{preset.prompts.filter(p=>!p.marker).length}</b></div><div className="stat-line"><span>预设参数字段</span><b>{Object.keys(preset).length - 2}</b></div><div className="tip-card"><span>✦</span><p>导入后未修改的字段会在导出时完整保留。</p></div></div>}
         {tab === '检查' && <div className="tool-content"><span className="eyebrow">PRESET DIAGNOSTICS</span><h3>{diagnostics.length ? '需要留意' : '预设结构正常'}</h3><p className="muted">检查条目 ID 和顺序引用</p>{diagnostics.length ? diagnostics.map(x=><div className="diag-item" key={x}>{x}</div>) : <div className="check-card"><Check size={17}/> prompts 与 prompt_order 可解析</div>}<div className="tip-card"><span>i</span><p>未知顶层字段与条目字段会随原文件一同导出。</p></div></div>}
         {tab === '搜索' && <div className="tool-content search-tool"><span className="eyebrow">GLOBAL SEARCH</span><h3>查找与替换</h3><label className="tool-input-label">查找<input value={query} onChange={e=>setQuery(e.target.value)} placeholder="名称、正文或正则表达式"/></label><label className="tool-input-label">替换为<input value={replaceText} onChange={e=>setReplaceText(e.target.value)} placeholder="留空表示删除匹配内容"/></label><div className="search-options"><button type="button" className={`mode-toggle ${searchRegex?'active':''}`} onClick={()=>setSearchRegex(value=>!value)}>正则</button><button type="button" className={`mode-toggle ${searchCaseSensitive?'active':''}`} onClick={()=>setSearchCaseSensitive(value=>!value)}>区分大小写</button></div><p className={`muted ${searchRegex && query && !searchPattern ? 'search-error' : ''}`}>{searchRegex && query && !searchPattern ? '正则表达式无效，请检查语法。' : query ? `找到 ${searchResults.length} 处匹配，可点击结果定位到条目。` : '搜索会同时检查条目名称与正文。'}</p><button type="button" className="button primary replace-button" disabled={!query || !searchResults.length} onClick={replaceAllMatches}>批量替换 {searchResults.length ? `(${searchResults.length})` : ''}</button><div className="search-results">{searchResults.slice(0,80).map((result,index)=><button type="button" className="search-result" key={`${result.identifier}-${result.field}-${result.index}-${index}`} onClick={()=>focusSearchResult(result)}><span>{String(index+1).padStart(2,'0')}</span><div><b>{result.name} · {result.field === 'name' ? '名称' : '正文'}</b><small>{result.excerpt}</small></div></button>)}{searchResults.length > 80 && <small className="muted">仅展示前 80 个结果。</small>}{query && !searchResults.length && searchPattern && <div className="empty-list">没有找到匹配内容</div>}</div></div>}
@@ -847,6 +885,7 @@ function PresetPage() {
         {tab === '预览' && <div className="tool-content preview-tool"><span className="eyebrow">ASSEMBLED PROMPT</span><h3>User 消息后的完整上下文</h3><p className="muted">输入一条 User 消息后，下面会按当前 prompt_order 模拟 SillyTavern 的消息拼装；后置指令会显示在 User 消息之后。&#123;&#123;lastUserMessage&#125;&#125; 与 &#123;&#123;lastMessage&#125;&#125; 会解析为这条模拟消息。这里只做本地预览，不会真的发送请求。</p><div className="preview-context"><label>char<input value={previewContext.char} onChange={e=>updatePreviewContext('char',e.target.value)}/></label><label>user<input value={previewContext.user} onChange={e=>updatePreviewContext('user',e.target.value)}/></label><label>persona<input value={previewContext.persona} onChange={e=>updatePreviewContext('persona',e.target.value)}/></label><label>世界书模拟<textarea value={previewContext.world} onChange={e=>updatePreviewContext('world',e.target.value)} rows={2}/></label><label>聊天记录模拟<textarea value={previewContext.chat} onChange={e=>updatePreviewContext('chat',e.target.value)} rows={2}/></label><label className="preview-user-input">模拟发送的 User 消息<textarea value={previewContext.userMessage} onChange={e=>updatePreviewContext('userMessage',e.target.value)} rows={3}/></label></div><div className="preview-messages">{previewMessages.map((message,i)=><article className={`preview-message ${message.source === 'user' ? 'preview-user-message' : ''}`} key={`${message.identifier}-${i}`}><div className="preview-message-head"><span>{String(i+1).padStart(2,'0')}</span><b>{message.role === 'chat' ? 'CHAT HISTORY' : message.role === 'user' ? 'USER' : ROLE_NAMES[message.role] ?? message.role.toUpperCase()}</b><small>{message.name}</small></div><pre>{message.content}</pre></article>)}{!previewMessages.length && <div className="empty-list">没有启用的条目</div>}</div></div>}
       </aside>
     </main>
+    {tab === '正则' && <div className="regex-floating-panel" style={{ left: regexPanelPosition.x, top: regexPanelPosition.y }}><div className="regex-floating-grip" onPointerDown={startRegexPanelDrag}><Grip size={14}/><span>绑定正则 · 可拖动</span></div><RegexLibraryPanel floating scripts={boundRegexScripts} selectedId={selectedRegexId} onLoad={loadRegexScript} onDelete={unbindRegex}/></div>}
     {toast && <div className="toast"><Check size={15}/>{toast}</div>}
     {modal && <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setModal(false)}}><div className="modal"><button className="modal-close" onClick={()=>setModal(false)}><X size={18}/></button><span className="eyebrow">NEW PROMPT</span><h2>添加条目</h2><p>可放在当前条目之后，或输入编号，直接插入到该条目前面。</p><input autoFocus value={newName} onChange={e=>setNewName(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')addPrompt()}}/><label className="insert-select">放在编号前面<input type="number" min="1" max={ordered.length} placeholder="留空：当前条目之后" value={insertNumber} onChange={e=>setInsertNumber(e.target.value)}/></label><label className="insert-select">或选择条目前面<CustomSelect ariaLabel="选择插入位置" value={insertBefore} options={[{ value: '', label: '当前条目之后' }, ...ordered.map(({prompt:item},i) => ({ value: item.identifier, label: `#${String(i+1).padStart(2,'0')} ${item.name} 之前` }))]} onChange={value => { setInsertBefore(value); setInsertNumber(''); }}/></label><div className="modal-actions"><button className="button subtle" onClick={()=>setModal(false)}>取消</button><button className="button primary" onClick={addPrompt}><Plus size={15}/> 创建条目</button></div></div></div>}
     {confirmDelete && <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setConfirmDelete(false)}}><div className="modal danger-modal"><button className="modal-close" onClick={()=>setConfirmDelete(false)}><X size={18}/></button><span className="eyebrow">DELETE PRESET</span><h2>删除当前预设？</h2><p>「{fileName}」及其本地保存内容会从此工作台移除。导出的 JSON 文件不会受影响。</p><div className="modal-actions"><button className="button subtle" onClick={()=>setConfirmDelete(false)}>取消</button><button className="button danger" onClick={deleteCurrentPreset}><Trash2 size={15}/> 确认删除</button></div></div></div>}
